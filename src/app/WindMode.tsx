@@ -1,63 +1,12 @@
 'use client';
 
 import type { Map as MapboxMap } from 'mapbox-gl';
-import type { MutableRefObject } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { legend, loadForecast, paintWind, windAt, type Forecast } from './wind-field';
 
-type WindPoint = {
-  lat: number;
-  lon: number;
-  speedMph: number;
-  directionDegrees: number;
-};
-
-type WindGrid = {
-  latitudes: number[];
-  longitudes: number[];
-};
-
-type WindPayload = {
-  source: string;
-  attribution: string;
-  fetchedAt: string;
-  dataUpdatedAt?: string | null;
-  bounds?: GeoBounds;
-  grid?: WindGrid;
-  points: WindPoint[];
-};
-
-type WindVector = {
-  x: number;
-  y: number;
-  speedMph: number;
-};
-
-type WindField = {
-  points: WindPoint[];
-  grid: WindGrid | null;
-  vectors: WindVector[];
-};
-
-type MapboxConfig = {
-  token: string;
-  styleUrl: string;
-};
-
-type Particle = {
-  lon: number;
-  lat: number;
-  px: number;
-  py: number;
-  age: number;
-  maxAge: number;
-};
-
-type GeoBounds = {
-  minLon: number;
-  maxLon: number;
-  minLat: number;
-  maxLat: number;
-};
+type WindVector = { x: number; y: number };
+type Particle = { px: number; py: number; age: number; maxAge: number };
+type MapboxConfig = { token: string; styleUrl: string };
 
 type Hurricane = {
   lon: number;
@@ -81,253 +30,13 @@ type LightningBolt = {
   main: { x: number; y: number }[];
   branches: { x: number; y: number }[][];
 };
-
-const EXTENT = {
-  minLon: -146,
-  maxLon: -106,
-  minLat: 25,
-  maxLat: 54,
-};
-
-const COAST = [
-  [-132, 54],
-  [-129, 52],
-  [-126.8, 50.2],
-  [-125.2, 49.1],
-  [-124.5, 47.2],
-  [-124.1, 45.4],
-  [-124.4, 43.6],
-  [-123.1, 41.9],
-  [-124.0, 40.6],
-  [-123.1, 39.2],
-  [-122.4, 37.8],
-  [-121.4, 36.6],
-  [-120.1, 35.5],
-  [-118.7, 34.4],
-  [-117.2, 32.8],
-  [-115.8, 31.6],
-  [-113.7, 30.2],
-  [-111.8, 28.7],
-];
-
-const LAND_POLYGON = [
-  [-106, 54],
-  [-132, 54],
-  ...COAST,
-  [-106, 25],
-];
-
-const SAMPLE_FALLBACK: WindPoint[] = [
-  { lat: 52, lon: -136, speedMph: 17, directionDegrees: 260 },
-  { lat: 48, lon: -122, speedMph: 12, directionDegrees: 285 },
-  { lat: 43, lon: -130, speedMph: 24, directionDegrees: 250 },
-  { lat: 39, lon: -124, speedMph: 19, directionDegrees: 275 },
-  { lat: 34, lon: -128, speedMph: 14, directionDegrees: 240 },
-  { lat: 30, lon: -121, speedMph: 10, directionDegrees: 300 },
-];
-
 const DEFAULT_MAPBOX_STYLE_URL = 'mapbox://styles/mapbox/dark-v11';
-const WIND_REFRESH_MS = 5 * 60 * 1000;
-const WIND_CAMERA_DEBOUNCE_MS = 1200;
 const EMBEDDED_MAPBOX_CONFIG: MapboxConfig | null = process.env.NEXT_PUBLIC_MAPBOX_TOKEN
   ? {
       token: process.env.NEXT_PUBLIC_MAPBOX_TOKEN,
       styleUrl: process.env.NEXT_PUBLIC_MAPBOX_STYLE_URL ?? DEFAULT_MAPBOX_STYLE_URL,
     }
   : null;
-
-function project(lon: number, lat: number, width: number, height: number) {
-  const x = ((lon - EXTENT.minLon) / (EXTENT.maxLon - EXTENT.minLon)) * width;
-  const y = ((EXTENT.maxLat - lat) / (EXTENT.maxLat - EXTENT.minLat)) * height;
-  return { x, y };
-}
-
-function unproject(x: number, y: number, width: number, height: number) {
-  const lon = EXTENT.minLon + (x / width) * (EXTENT.maxLon - EXTENT.minLon);
-  const lat = EXTENT.maxLat - (y / height) * (EXTENT.maxLat - EXTENT.minLat);
-  return { lon, lat };
-}
-
-function projectForView(
-  map: MapboxMap | null,
-  lon: number,
-  lat: number,
-  width: number,
-  height: number,
-) {
-  if (map) {
-    const point = map.project([lon, lat]);
-    return { x: point.x, y: point.y };
-  }
-
-  return project(lon, lat, width, height);
-}
-
-function unprojectForView(
-  map: MapboxMap | null,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-) {
-  if (map) {
-    const point = map.unproject([x, y]);
-    return { lon: point.lng, lat: point.lat };
-  }
-
-  return unproject(x, y, width, height);
-}
-
-function quantizeBounds(bounds: GeoBounds): GeoBounds {
-  return {
-    minLon: Math.floor(bounds.minLon * 2) / 2,
-    maxLon: Math.ceil(bounds.maxLon * 2) / 2,
-    minLat: Math.floor(bounds.minLat * 2) / 2,
-    maxLat: Math.ceil(bounds.maxLat * 2) / 2,
-  };
-}
-
-function boundsKey(bounds: GeoBounds) {
-  return [bounds.minLon, bounds.minLat, bounds.maxLon, bounds.maxLat].join(',');
-}
-
-function windUrl(bounds: GeoBounds | null) {
-  if (!bounds) return '/api/wind';
-
-  const requestBounds = quantizeBounds(bounds);
-  const params = new URLSearchParams({
-    west: String(requestBounds.minLon),
-    south: String(requestBounds.minLat),
-    east: String(requestBounds.maxLon),
-    north: String(requestBounds.maxLat),
-  });
-
-  return `/api/wind?${params.toString()}`;
-}
-
-function mapVisibleBounds(map: MapboxMap | null): GeoBounds | null {
-  if (!map) return null;
-
-  try {
-    const bounds = map.getBounds();
-    if (!bounds) return null;
-
-    return {
-      minLon: bounds.getWest(),
-      maxLon: bounds.getEast(),
-      minLat: bounds.getSouth(),
-      maxLat: bounds.getNorth(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function drawPath(
-  ctx: CanvasRenderingContext2D,
-  points: number[][],
-  width: number,
-  height: number,
-) {
-  points.forEach(([lon, lat], index) => {
-    const point = project(lon, lat, width, height);
-    if (index === 0) {
-      ctx.moveTo(point.x, point.y);
-    } else {
-      ctx.lineTo(point.x, point.y);
-    }
-  });
-}
-
-function drawBaseMap(ctx: CanvasRenderingContext2D, width: number, height: number) {
-  const gradient = ctx.createLinearGradient(0, 0, width, height);
-  gradient.addColorStop(0, '#020711');
-  gradient.addColorStop(0.45, '#071625');
-  gradient.addColorStop(1, '#05070c');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.save();
-  ctx.globalAlpha = 0.45;
-  ctx.strokeStyle = 'rgba(122, 161, 186, 0.18)';
-  ctx.lineWidth = 1;
-
-  for (let lon = -145; lon <= -110; lon += 5) {
-    const a = project(lon, EXTENT.minLat, width, height);
-    const b = project(lon, EXTENT.maxLat, width, height);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-
-  for (let lat = 30; lat <= 50; lat += 5) {
-    const a = project(EXTENT.minLon, lat, width, height);
-    const b = project(EXTENT.maxLon, lat, width, height);
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  drawPath(ctx, LAND_POLYGON, width, height);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(232, 238, 228, 0.07)';
-  ctx.fill();
-
-  ctx.beginPath();
-  drawPath(ctx, COAST, width, height);
-  ctx.strokeStyle = 'rgba(173, 214, 232, 0.38)';
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  ctx.restore();
-
-}
-
-const SPEED_COLOR_STOPS: [number, [number, number, number]][] = [
-  [0, [96, 138, 188]],
-  [6, [90, 178, 215]],
-  [12, [82, 208, 204]],
-  [18, [104, 223, 164]],
-  [26, [168, 229, 118]],
-  [34, [234, 220, 96]],
-  [44, [248, 173, 82]],
-  [56, [247, 116, 86]],
-  [70, [237, 82, 120]],
-  [92, [226, 66, 168]],
-];
-
-const SPEED_COLOR_MAX = 96;
-const SPEED_COLOR_BUCKETS = 128;
-
-const SPEED_COLORS = Array.from({ length: SPEED_COLOR_BUCKETS + 1 }, (_, bucket) => {
-  const speed = (bucket / SPEED_COLOR_BUCKETS) * SPEED_COLOR_MAX;
-  let lower = SPEED_COLOR_STOPS[0];
-  let upper = SPEED_COLOR_STOPS[SPEED_COLOR_STOPS.length - 1];
-
-  for (let index = 0; index < SPEED_COLOR_STOPS.length - 1; index += 1) {
-    if (speed >= SPEED_COLOR_STOPS[index][0] && speed <= SPEED_COLOR_STOPS[index + 1][0]) {
-      lower = SPEED_COLOR_STOPS[index];
-      upper = SPEED_COLOR_STOPS[index + 1];
-      break;
-    }
-  }
-
-  const span = upper[0] - lower[0] || 1;
-  const mix = Math.min(1, Math.max(0, (speed - lower[0]) / span));
-  const channel = (idx: number) =>
-    Math.round(lower[1][idx] + (upper[1][idx] - lower[1][idx]) * mix);
-
-  return `rgba(${channel(0)}, ${channel(1)}, ${channel(2)}, 0.92)`;
-});
-
-function speedColor(speedMph: number) {
-  const bucket = Math.round((speedMph / SPEED_COLOR_MAX) * SPEED_COLOR_BUCKETS);
-  return SPEED_COLORS[Math.min(SPEED_COLOR_BUCKETS, Math.max(0, bucket))];
-}
 
 function isInteractiveTarget(target: EventTarget | null) {
   return (
@@ -359,9 +68,7 @@ function addStormWind(storms: ActiveStorm[], x: number, y: number, wind: WindVec
     if (distance < 1 || distance > reach) continue;
 
     const shape =
-      distance < storm.coreRadius
-        ? distance / storm.coreRadius
-        : Math.pow(storm.coreRadius / distance, 0.85);
+      distance < storm.coreRadius ? distance / storm.coreRadius : Math.pow(storm.coreRadius / distance, 0.85);
     const taper = 1 - Math.min(1, (distance / reach) ** 2);
     const magnitude = storm.strength * shape * taper;
     const nx = dx / distance;
@@ -474,14 +181,7 @@ function drawLightning(
     ctx.fillRect(0, 0, width, height);
   }
 
-  const glow = ctx.createRadialGradient(
-    bolt.strikeX,
-    bolt.strikeY,
-    0,
-    bolt.strikeX,
-    bolt.strikeY,
-    54,
-  );
+  const glow = ctx.createRadialGradient(bolt.strikeX, bolt.strikeY, 0, bolt.strikeX, bolt.strikeY, 54);
   glow.addColorStop(0, `rgba(190, 222, 255, ${0.07 * flicker})`);
   glow.addColorStop(1, 'rgba(190, 222, 255, 0)');
   ctx.globalAlpha = 1;
@@ -515,200 +215,6 @@ function drawLightning(
   ctx.restore();
 }
 
-function vectorFromPoint(point: WindPoint): WindVector {
-  const radians = (point.directionDegrees * Math.PI) / 180;
-  const speed = Math.max(2, point.speedMph);
-
-  return {
-    x: -Math.sin(radians) * speed,
-    y: Math.cos(radians) * speed,
-    speedMph: speed,
-  };
-}
-
-function buildWindField(points: WindPoint[], grid?: WindGrid): WindField {
-  const gridMatchesPoints =
-    grid &&
-    grid.latitudes.length > 1 &&
-    grid.longitudes.length > 1 &&
-    grid.latitudes.length * grid.longitudes.length === points.length;
-
-  return {
-    points,
-    grid: gridMatchesPoints ? grid : null,
-    vectors: points.map(vectorFromPoint),
-  };
-}
-
-function findBracket(values: number[], value: number) {
-  if (value <= values[0]) {
-    return { lower: 0, upper: 0, ratio: 0 };
-  }
-
-  const lastIndex = values.length - 1;
-  if (value >= values[lastIndex]) {
-    return { lower: lastIndex, upper: lastIndex, ratio: 0 };
-  }
-
-  let low = 0;
-  let high = lastIndex;
-
-  while (high - low > 1) {
-    const mid = Math.floor((low + high) / 2);
-    if (values[mid] <= value) {
-      low = mid;
-    } else {
-      high = mid;
-    }
-  }
-
-  const range = values[high] - values[low];
-  return {
-    lower: low,
-    upper: high,
-    ratio: range ? (value - values[low]) / range : 0,
-  };
-}
-
-function mixWind(a: WindVector, b: WindVector, amount: number): WindVector {
-  return {
-    x: a.x + (b.x - a.x) * amount,
-    y: a.y + (b.y - a.y) * amount,
-    speedMph: a.speedMph + (b.speedMph - a.speedMph) * amount,
-  };
-}
-
-function gridWind(field: WindField, lon: number, lat: number) {
-  const grid = field.grid;
-  if (!grid) return null;
-
-  const lonRange = findBracket(grid.longitudes, lon);
-  const latRange = findBracket(grid.latitudes, lat);
-  const columns = grid.longitudes.length;
-  const index = (latIndex: number, lonIndex: number) => latIndex * columns + lonIndex;
-  const southwest = field.vectors[index(latRange.lower, lonRange.lower)];
-  const southeast = field.vectors[index(latRange.lower, lonRange.upper)];
-  const northwest = field.vectors[index(latRange.upper, lonRange.lower)];
-  const northeast = field.vectors[index(latRange.upper, lonRange.upper)];
-
-  if (!southwest || !southeast || !northwest || !northeast) return null;
-
-  const south = mixWind(southwest, southeast, lonRange.ratio);
-  const north = mixWind(northwest, northeast, lonRange.ratio);
-  return mixWind(south, north, latRange.ratio);
-}
-
-function weightedWind(field: WindField, lon: number, lat: number) {
-  let weightedX = 0;
-  let weightedY = 0;
-  let weightedSpeed = 0;
-  let totalWeight = 0;
-
-  field.points.forEach((point, index) => {
-    const dx = lon - point.lon;
-    const dy = lat - point.lat;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    const weight = 1 / Math.max(0.8, distance * distance);
-    const vector = field.vectors[index];
-
-    weightedX += vector.x * weight;
-    weightedY += vector.y * weight;
-    weightedSpeed += vector.speedMph * weight;
-    totalWeight += weight;
-  });
-
-  return {
-    x: weightedX / totalWeight,
-    y: weightedY / totalWeight,
-    speedMph: weightedSpeed / totalWeight,
-  };
-}
-
-function sampleWind(field: WindField, lon: number, lat: number) {
-  return gridWind(field, lon, lat) ?? weightedWind(field, lon, lat);
-}
-
-const MILES_PER_DEGREE = 69.05;
-const BASE_PX_PER_DEGREE = 8.74;
-const BASE_SIM_HOURS_PER_FRAME = 0.62;
-
-function boundsFromPoints(points: WindPoint[]): GeoBounds {
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-
-  points.forEach((point) => {
-    minLon = Math.min(minLon, point.lon);
-    maxLon = Math.max(maxLon, point.lon);
-    minLat = Math.min(minLat, point.lat);
-    maxLat = Math.max(maxLat, point.lat);
-  });
-
-  return {
-    minLon: minLon - 0.75,
-    maxLon: maxLon + 0.75,
-    minLat: minLat - 0.75,
-    maxLat: maxLat + 0.75,
-  };
-}
-
-function intersectBounds(a: GeoBounds, b: GeoBounds): GeoBounds | null {
-  const bounds = {
-    minLon: Math.max(a.minLon, b.minLon),
-    maxLon: Math.min(a.maxLon, b.maxLon),
-    minLat: Math.max(a.minLat, b.minLat),
-    maxLat: Math.min(a.maxLat, b.maxLat),
-  };
-
-  return bounds.minLon < bounds.maxLon && bounds.minLat < bounds.maxLat ? bounds : null;
-}
-
-function boundsArea(bounds: GeoBounds) {
-  return Math.max(0, bounds.maxLon - bounds.minLon) * Math.max(0, bounds.maxLat - bounds.minLat);
-}
-
-function resetParticle(particle: Particle, bounds: GeoBounds) {
-  particle.lon = bounds.minLon + Math.random() * (bounds.maxLon - bounds.minLon);
-  particle.lat = bounds.minLat + Math.random() * (bounds.maxLat - bounds.minLat);
-  particle.px = Number.NaN;
-  particle.py = Number.NaN;
-  particle.age = 0;
-  particle.maxAge = 160 + Math.floor(Math.random() * 220);
-}
-
-function drawStaticWind(
-  ctx: CanvasRenderingContext2D,
-  points: WindPoint[],
-  width: number,
-  height: number,
-  map: MapboxMap | null,
-) {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(205, 240, 255, 0.76)';
-  ctx.fillStyle = 'rgba(205, 240, 255, 0.84)';
-  ctx.lineWidth = 1.6;
-
-  points.forEach((point) => {
-    const start = projectForView(map, point.lon, point.lat, width, height);
-    const radians = (point.directionDegrees * Math.PI) / 180;
-    const length = 12 + Math.min(26, point.speedMph);
-    const dx = -Math.sin(radians) * length;
-    const dy = Math.cos(radians) * length;
-
-    ctx.beginPath();
-    ctx.moveTo(start.x - dx * 0.5, start.y - dy * 0.5);
-    ctx.lineTo(start.x + dx * 0.5, start.y + dy * 0.5);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(start.x + dx * 0.5, start.y + dy * 0.5, 2, 0, Math.PI * 2);
-    ctx.fill();
-  });
-
-  ctx.restore();
-}
-
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
 
@@ -726,24 +232,6 @@ function useReducedMotion() {
   }, []);
 
   return reduced;
-}
-
-function formatUtcTime(value?: string | null) {
-  if (!value) return null;
-
-  const normalized = value.includes('T') && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)
-    ? `${value}Z`
-    : value;
-  const date = new Date(normalized);
-  if (Number.isNaN(date.getTime())) return null;
-
-  return new Intl.DateTimeFormat('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: 'UTC',
-    timeZoneName: 'short',
-  }).format(date);
 }
 
 function WindToggleIcon() {
@@ -770,35 +258,29 @@ function WindToggleIcon() {
 function MapboxBackdrop({
   config,
   onReady,
-  onBoundsChange,
-  mapRef,
+  onError,
+  expanded,
 }: {
-  config: MapboxConfig | null;
-  onReady: (ready: boolean) => void;
-  onBoundsChange: (bounds: GeoBounds) => void;
-  mapRef: MutableRefObject<MapboxMap | null>;
+  config: MapboxConfig;
+  onReady: (map: MapboxMap | null) => void;
+  onError: () => void;
+  expanded: boolean;
 }) {
   const mapNodeRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
-    if (!config) {
-      onReady(false);
-      return;
-    }
-
     const container = mapNodeRef.current;
     if (!container) return;
 
     let cancelled = false;
     let map: MapboxMap | null = null;
-    let cleanupResize: (() => void) | null = null;
+    let cleanupEvents: (() => void) | null = null;
     let dragState: { pointerId: number; x: number; y: number } | null = null;
     let touchState: { distance: number; x: number; y: number; zoom: number } | null = null;
 
     function viewportCamera() {
       return {
         center: [-123.5, 40.5] as [number, number],
-        zoom: window.innerWidth < 640 ? 2.0 : 2.62,
+        zoom: window.innerWidth < 640 ? 2.55 : 2.62,
       };
     }
 
@@ -831,85 +313,76 @@ function MapboxBackdrop({
           projection: 'mercator',
           bearing: 0,
           pitch: 0,
-          interactive: false,
+          minZoom: 1,
+          maxZoom: 11,
+          maxPitch: 0,
+          dragRotate: false,
+          touchPitch: false,
           attributionControl: false,
           logoPosition: 'bottom-left',
           fadeDuration: 0,
         });
-        mapRef.current = map;
-        map.addControl(new mapboxgl.AttributionControl({ compact: false }), 'bottom-left');
-        let boundsTimer = 0;
-        let lastPublishedBoundsKey = '';
-
-        const publishBounds = () => {
-          if (!map || cancelled) return;
-
-          const bounds = mapVisibleBounds(map);
-          if (!bounds) return;
-
-          const quantized = quantizeBounds(bounds);
-          const key = boundsKey(quantized);
-          if (key === lastPublishedBoundsKey) return;
-
-          lastPublishedBoundsKey = key;
-          onBoundsChange(quantized);
-        };
-
-        const scheduleBounds = () => {
-          window.clearTimeout(boundsTimer);
-          boundsTimer = window.setTimeout(publishBounds, WIND_CAMERA_DEBOUNCE_MS);
-        };
-
+        map.touchZoomRotate.disableRotation();
+        map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left');
+        const background = () => !container.closest('[data-expanded="true"]');
         const syncCameraMarker = () => {
-          if (!map) {
-            container.dataset.zoom = '';
-            container.dataset.center = '';
-            return;
-          }
-
-          try {
-            const center = map.getCenter();
-            const zoom = map.getZoom();
-            container.dataset.zoom = Number.isFinite(zoom) ? zoom.toFixed(2) : '';
-            container.dataset.center = `${center.lng.toFixed(3)},${center.lat.toFixed(3)}`;
-          } catch {
-            container.dataset.zoom = '';
-            container.dataset.center = '';
-          }
-
-          scheduleBounds();
+          if (!map) return;
+          const center = map.getCenter();
+          container.dataset.zoom = map.getZoom().toFixed(2);
+          container.dataset.center = center.lng.toFixed(3) + ',' + center.lat.toFixed(3);
         };
         syncCameraMarker();
         map.on('move', syncCameraMarker);
-
-        const markReady = () => {
-          if (!cancelled) {
-            map?.resize();
-            publishBounds();
-            onReady(true);
+        map.once('style.load', () => {
+          if (map && !cancelled) {
+            // Preserve the built-in place hierarchy, but give the text enough
+            // contrast over both light and dark parts of the speed scale.
+            for (const layer of map.getStyle()?.layers ?? []) {
+              if (
+                layer.type === 'symbol' &&
+                /^(country|state|settlement|water-point|continent)/.test(layer.id)
+              ) {
+                map.setPaintProperty(
+                  layer.id,
+                  'text-color',
+                  layer.id.startsWith('settlement')
+                    ? ['case', ['has', 'symbolrank'], '#ffffff', '#f4faff']
+                    : '#ffffff',
+                );
+                map.setPaintProperty(layer.id, 'text-halo-blur', 0.3);
+                map.setPaintProperty(layer.id, 'text-halo-color', 'rgba(6,20,43,.90)');
+                map.setPaintProperty(layer.id, 'text-halo-width', 1.25);
+              }
+              if (layer.type === 'line' && /^admin-[01]-boundary$/.test(layer.id)) {
+                map.setPaintProperty(layer.id, 'line-color', 'rgba(7,24,49,.65)');
+              }
+            }
+            const water = map.getStyle()?.layers.find((layer) => layer.id === 'water');
+            if (water?.type === 'fill' && water['source-layer']) {
+              map.addLayer(
+                {
+                  id: 'wind-coast',
+                  type: 'line',
+                  source: water.source,
+                  'source-layer': water['source-layer'],
+                  paint: { 'line-color': 'rgba(4,24,49,.65)', 'line-width': 1.05 },
+                },
+                map.getStyle()?.layers.find((layer) => layer.type === 'symbol')?.id,
+              );
+            }
+            map.resize();
+            onReady(map);
           }
-        };
-
-        map.once('style.load', markReady);
-        map.once('load', markReady);
-
-        const handleResize = () => {
-          if (!map) return;
-          map.resize();
-          publishBounds();
-        };
-
-        window.addEventListener('resize', handleResize);
-        cleanupResize = () => window.removeEventListener('resize', handleResize);
+        });
 
         const handleWheel = (event: WheelEvent) => {
-          if (!map || (!event.ctrlKey && !event.metaKey)) return;
+          if (!background() || !map || (!event.ctrlKey && !event.metaKey)) return;
 
           event.preventDefault();
 
           try {
             const currentZoom = map.getZoom();
-            const nextZoom = Math.min(5.8, Math.max(1.65, currentZoom - event.deltaY * 0.0032));
+            const nextZoom = Math.min(11, Math.max(1, currentZoom - event.deltaY * 0.0032));
             map.easeTo({
               zoom: nextZoom,
               around: map.unproject([event.clientX, event.clientY]),
@@ -933,6 +406,7 @@ function MapboxBackdrop({
 
         const handlePointerDown = (event: PointerEvent) => {
           if (
+            !background() ||
             !map ||
             event.button !== 0 ||
             (!event.ctrlKey && !event.metaKey) ||
@@ -970,7 +444,7 @@ function MapboxBackdrop({
         };
 
         const handleTouchStart = (event: TouchEvent) => {
-          if (!map || isInteractiveTarget(event.target)) return;
+          if (!background() || !map || isInteractiveTarget(event.target)) return;
 
           const gesture = touchGesture(event.touches);
           if (!gesture) {
@@ -1003,7 +477,7 @@ function MapboxBackdrop({
             const deltaX = gesture.x - touchState.x;
             const deltaY = gesture.y - touchState.y;
             const zoomDelta = Math.log2(gesture.distance / touchState.distance) * 1.15;
-            const nextZoom = Math.min(5.8, Math.max(1.65, touchState.zoom + zoomDelta));
+            const nextZoom = Math.min(11, Math.max(1, touchState.zoom + zoomDelta));
 
             map.easeTo({
               zoom: nextZoom,
@@ -1038,10 +512,7 @@ function MapboxBackdrop({
         window.addEventListener('touchend', handleTouchEnd);
         window.addEventListener('touchcancel', stopTouch);
         window.addEventListener('blur', stopDrag);
-        const cleanupExisting = cleanupResize;
-        cleanupResize = () => {
-          cleanupExisting?.();
-          window.clearTimeout(boundsTimer);
+        cleanupEvents = () => {
           map?.off('move', syncCameraMarker);
           window.removeEventListener('wheel', handleWheel);
           window.removeEventListener('pointerdown', handlePointerDown);
@@ -1058,77 +529,65 @@ function MapboxBackdrop({
         };
       })
       .catch(() => {
-        if (!cancelled) {
-          onReady(false);
-        }
+        if (!cancelled) onError();
       });
 
     return () => {
       cancelled = true;
-      cleanupResize?.();
+      cleanupEvents?.();
+      onReady(null);
       map?.remove();
-      mapRef.current = null;
-      onReady(false);
     };
-  }, [config, mapRef, onBoundsChange, onReady]);
-
-  if (!config) return null;
+  }, [config, onReady, onError]);
 
   return (
-    <div
-      ref={mapNodeRef}
-      className="wind-mapbox absolute inset-0 h-full w-full opacity-95"
-      aria-hidden="true"
-    />
+    <div ref={mapNodeRef} className="wind-mapbox absolute inset-0 h-full w-full" aria-hidden={!expanded} />
   );
 }
 
 function WindCanvas({
   field,
-  useFallbackMap,
-  mapRef,
+  map,
+  expanded,
+  paused,
 }: {
-  field: WindField;
-  useFallbackMap: boolean;
-  mapRef: MutableRefObject<MapboxMap | null>;
+  field: Forecast;
+  map: MapboxMap;
+  expanded: boolean;
+  paused: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const particlesRef = useRef<Particle[]>([]);
   const hurricanesRef = useRef<Hurricane[]>([]);
   const boltsRef = useRef<LightningBolt[]>([]);
   const effectCounterRef = useRef(0);
-  const reducedMotion = useReducedMotion();
+  const prefersReducedMotion = useReducedMotion();
+  const reducedMotion = prefersReducedMotion || paused;
   const fieldRef = useRef(field);
-  const previousFieldRef = useRef(field);
-  const fieldChangedAtRef = useRef(0);
   const redrawRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    previousFieldRef.current = fieldRef.current;
     fieldRef.current = field;
-    fieldChangedAtRef.current = performance.now();
     redrawRef.current?.();
-  }, [field]);
-
+    return paintWind(map, field.data);
+  }, [map, field]);
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const context = canvas.getContext('2d');
+    // Avoid GPU stalls from large batches of short, overlapping strokes.
+    const context = canvas.getContext('2d', { willReadFrequently: true });
     if (!context) return;
 
-    let frame = 0;
     let width = 0;
     let height = 0;
     let raf = 0;
     let lastFrameTime = 0;
-    let lastCameraKey = '';
-    let previousCamera: { lon: number; lat: number; zoom: number } | null = null;
+    let previous: { x: number; y: number; size: number } | null = null;
     const trailBuffer = document.createElement('canvas');
-    const trailContext = trailBuffer.getContext('2d');
+    const trailContext = trailBuffer.getContext('2d', { willReadFrequently: true });
 
     const resize = () => {
-      const dataBounds = boundsFromPoints(fieldRef.current.points);
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
       height = window.innerHeight;
@@ -1136,55 +595,37 @@ function WindCanvas({
       canvas.height = Math.floor(height * ratio);
       trailBuffer.width = canvas.width;
       trailBuffer.height = canvas.height;
-      previousCamera = null;
+      previous = null;
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      if (useFallbackMap) {
-        drawBaseMap(context, width, height);
-      } else {
-        context.clearRect(0, 0, width, height);
-      }
-
-      const count = Math.min(2400, Math.max(320, Math.floor((width * height) / 950)));
-      const existing = particlesRef.current;
-      particlesRef.current = Array.from({ length: count }, (_, index) => {
-        if (existing[index]) {
-          existing[index].px = Number.NaN;
-          existing[index].py = Number.NaN;
-          return existing[index];
-        }
-        const particle = { lon: 0, lat: 0, px: Number.NaN, py: Number.NaN, age: 0, maxAge: 220 };
-        resetParticle(particle, dataBounds);
-        particle.age = Math.floor(Math.random() * particle.maxAge);
-        return particle;
-      });
+      const count = Math.min(5400, Math.max(480, Math.floor((width * height) / 325)));
+      particlesRef.current = Array.from({ length: count }, () => ({
+        px: Math.random() * width,
+        py: Math.random() * height,
+        age: Math.random() * 55,
+        maxAge: 60 + Math.random() * 105,
+      }));
     };
 
     const spawnEffect = (clientX: number, clientY: number) => {
+      if (expanded) return;
       const now = performance.now();
       effectCounterRef.current += 1;
 
       if (effectCounterRef.current % 2 === 1) {
-        const location = unprojectForView(mapRef.current, clientX, clientY, width, height);
+        const location = map.unproject([clientX, clientY]);
         hurricanesRef.current = [
           ...hurricanesRef.current.slice(-2),
-          { lon: location.lon, lat: location.lat, bornAt: now, duration: 9000 },
+          { lon: location.lng, lat: location.lat, bornAt: now, duration: 9000 },
         ];
       } else {
-        boltsRef.current = [
-          ...boltsRef.current.slice(-3),
-          buildLightning(clientX, clientY, height, now),
-        ];
+        boltsRef.current = [...boltsRef.current.slice(-3), buildLightning(clientX, clientY, height, now)];
       }
     };
 
     const handleDoubleClick = (event: MouseEvent) => {
-      if (
-        reducedMotion ||
-        (!event.ctrlKey && !event.metaKey) ||
-        isInteractiveTarget(event.target)
-      ) {
+      if (reducedMotion || (!event.ctrlKey && !event.metaKey) || isInteractiveTarget(event.target)) {
         return;
       }
 
@@ -1192,7 +633,13 @@ function WindCanvas({
     };
 
     let lastTap: { time: number; x: number; y: number } | null = null;
-    let touchTap: { startedAt: number; x: number; y: number; starts: { id: number; x: number; y: number }[]; moved: boolean } | null = null;
+    let touchTap: {
+      startedAt: number;
+      x: number;
+      y: number;
+      starts: { id: number; x: number; y: number }[];
+      moved: boolean;
+    } | null = null;
     const handleTouchStart = (event: TouchEvent) => {
       if (isInteractiveTarget(event.target) || event.touches.length > 2) {
         touchTap = null;
@@ -1221,14 +668,23 @@ function WindCanvas({
         }
       }
     };
-    const handleTouchCancel = () => { touchTap = null; lastTap = null; };
+    const handleTouchCancel = () => {
+      touchTap = null;
+      lastTap = null;
+    };
     const handleTouchEnd = (event: TouchEvent) => {
       if (!touchTap || event.touches.length > 0) return;
       const tap = touchTap;
       touchTap = null;
       const now = performance.now();
-      if (reducedMotion || tap.moved || now - tap.startedAt > 300 ||
-        !Array.from(event.changedTouches).some((touch) => tap.starts.some((point) => point.id === touch.identifier))) {
+      if (
+        reducedMotion ||
+        tap.moved ||
+        now - tap.startedAt > 300 ||
+        !Array.from(event.changedTouches).some((touch) =>
+          tap.starts.some((point) => point.id === touch.identifier),
+        )
+      ) {
         lastTap = null;
         return;
       }
@@ -1241,93 +697,71 @@ function WindCanvas({
     };
 
     const animate = (now: number) => {
-      const field = fieldRef.current;
-      const dataBounds = boundsFromPoints(field.points);
-      if (reducedMotion) {
-        if (useFallbackMap) {
-          drawBaseMap(context, width, height);
-        } else {
+      const data = fieldRef.current.data;
+      const dt = lastFrameTime ? Math.min(3, (now - lastFrameTime) / 16.667) : 1;
+      lastFrameTime = now;
+      const center = map.getCenter();
+      const size = 512 * 2 ** map.getZoom();
+      const x = center.lng / 360;
+      const y = Math.asinh(Math.tan((center.lat * Math.PI) / 180)) / (2 * Math.PI);
+      const pxPerDegree = size / 360;
+      // For a north-up Mercator view the exact camera change is a scale and
+      // translation. Keep both the particle heads and the trails attached.
+      let scale = 1,
+        dx = 0,
+        dy = 0;
+      if (previous && (previous.x !== x || previous.y !== y || previous.size !== size)) {
+        scale = size / previous.size;
+        const shift = previous.x - x;
+        dx = (width / 2) * (1 - scale) + (shift - Math.round(shift)) * size;
+        dy = (height / 2) * (1 - scale) + (y - previous.y) * size;
+        if (trailContext && !reducedMotion) {
+          trailContext.clearRect(0, 0, trailBuffer.width, trailBuffer.height);
+          trailContext.drawImage(canvas, 0, 0);
           context.clearRect(0, 0, width, height);
+          context.drawImage(trailBuffer, dx, dy, width * scale, height * scale);
         }
-        drawStaticWind(context, field.points, width, height, mapRef.current);
+      }
+      previous = { x, y, size };
+      const sample = (px: number, py: number) => {
+        const lon = center.lng + (px - width / 2) / pxPerDegree;
+        const lat = (Math.atan(Math.sinh((y - (py - height / 2) / size) * 2 * Math.PI)) * 180) / Math.PI;
+        return windAt(data, lon, lat);
+      };
+
+      if (reducedMotion) {
+        context.clearRect(0, 0, width, height);
+        context.strokeStyle = 'rgba(255,255,255,.72)';
+        context.lineWidth = 1.5;
+        context.beginPath();
+        for (let py = 28; py < height; py += 56) {
+          for (let px = 28; px < width; px += 56) {
+            const v = sample(px, py);
+            const a = Math.atan2(v.y, v.x);
+            const speed = Math.hypot(v.x, v.y);
+            if (speed < 0.5) continue;
+            const length = Math.min(25, 9 + speed / 2);
+            const tx = px + Math.cos(a) * length,
+              ty = py + Math.sin(a) * length;
+            context.moveTo(px, py);
+            context.lineTo(tx, ty);
+            context.lineTo(tx - 5 * Math.cos(a - 0.6), ty - 5 * Math.sin(a - 0.6));
+            context.moveTo(tx, ty);
+            context.lineTo(tx - 5 * Math.cos(a + 0.6), ty - 5 * Math.sin(a + 0.6));
+          }
+        }
+        context.stroke();
         return;
       }
 
-      const dt = lastFrameTime ? Math.min(2.5, Math.max(0.4, (now - lastFrameTime) / 16.667)) : 1;
-      lastFrameTime = now;
-      frame += 1;
-
-      const map = mapRef.current;
-
-      let cameraKey = 'static';
-      if (map) {
-        try {
-          const center = map.getCenter();
-          cameraKey = `${center.lng.toFixed(5)},${center.lat.toFixed(5)},${map
-            .getZoom()
-            .toFixed(4)}`;
-        } catch {
-          cameraKey = lastCameraKey;
-        }
+      context.globalCompositeOperation = 'destination-out';
+      context.fillStyle = 'rgba(0,0,0,' + (1 - 0.912 ** dt) + ')';
+      context.fillRect(0, 0, width, height);
+      context.globalCompositeOperation = 'source-over';
+      if (expanded) {
+        hurricanesRef.current = [];
+        boltsRef.current = [];
       }
-      const cameraMoved = cameraKey !== lastCameraKey && lastCameraKey !== '';
-      lastCameraKey = cameraKey;
-
-      // Reproject the accumulated trails as well as their particle heads. This
-      // map is Mercator with no pitch or bearing, so an affine transform is exact.
-      if (map && !useFallbackMap) {
-        const origin = map.unproject([0, 0]);
-        const zoom = map.getZoom();
-        if (cameraMoved && previousCamera && trailContext) {
-          trailContext.clearRect(0, 0, trailBuffer.width, trailBuffer.height);
-          trailContext.drawImage(canvas, 0, 0);
-          const offset = map.project([previousCamera.lon, previousCamera.lat]);
-          const scale = 2 ** (zoom - previousCamera.zoom);
-          context.clearRect(0, 0, width, height);
-          context.drawImage(trailBuffer, offset.x, offset.y, width * scale, height * scale);
-        }
-        previousCamera = { lon: origin.lng, lat: origin.lat, zoom };
-      }
-      if (useFallbackMap) {
-        if (frame % 240 === 1) drawBaseMap(context, width, height);
-        context.fillStyle = `rgba(2, 7, 17, ${1 - 0.92 ** dt})`;
-        context.fillRect(0, 0, width, height);
-      } else {
-        context.save();
-        context.globalCompositeOperation = 'destination-out';
-        context.fillStyle = `rgba(0, 0, 0, ${1 - 0.932 ** dt})`;
-        context.fillRect(0, 0, width, height);
-        context.restore();
-      }
-
-      // Measure the projection scale so simulated time (not pixel speed) is the
-      // only tuning knob: relative speeds and directions stay geographically true.
-      const viewCenter = unprojectForView(map, width / 2, height / 2, width, height);
-      const west = projectForView(map, viewCenter.lon - 0.5, viewCenter.lat, width, height);
-      const east = projectForView(map, viewCenter.lon + 0.5, viewCenter.lat, width, height);
-      const pxPerDegree = Math.max(2, Math.abs(east.x - west.x));
-      const hoursPerFrame = Math.min(
-        1.3,
-        Math.max(0.1, BASE_SIM_HOURS_PER_FRAME * Math.sqrt(BASE_PX_PER_DEGREE / pxPerDegree)),
-      );
-
-      const viewBounds: GeoBounds = (() => {
-        const topLeft = unprojectForView(map, -40, -40, width, height);
-        const bottomRight = unprojectForView(map, width + 40, height + 40, width, height);
-        return {
-          minLon: Math.min(topLeft.lon, bottomRight.lon),
-          maxLon: Math.max(topLeft.lon, bottomRight.lon),
-          minLat: Math.min(topLeft.lat, bottomRight.lat),
-          maxLat: Math.max(topLeft.lat, bottomRight.lat),
-        };
-      })();
-      const visibleDataBounds = intersectBounds(viewBounds, dataBounds);
-      const visibleDataCoverage = visibleDataBounds
-        ? boundsArea(visibleDataBounds) / Math.max(1, boundsArea(viewBounds))
-        : 0;
-      const bridgeViewportWind = visibleDataCoverage < 0.72;
-      const spawnBounds = bridgeViewportWind ? viewBounds : visibleDataBounds ?? dataBounds;
-
       hurricanesRef.current = hurricanesRef.current.filter(
         (hurricane) => now - hurricane.bornAt < hurricane.duration,
       );
@@ -1336,110 +770,48 @@ function WindCanvas({
         const envelope = stormEnvelope((now - hurricane.bornAt) / hurricane.duration);
         if (envelope <= 0.001) return;
 
-        const center = projectForView(map, hurricane.lon, hurricane.lat, width, height);
+        const center = map.project([hurricane.lon, hurricane.lat]);
         storms.push({
           cx: center.x,
           cy: center.y,
-          coreRadius: Math.min(240, Math.max(48, 92 * (pxPerDegree / BASE_PX_PER_DEGREE))),
+          coreRadius: Math.min(240, Math.max(48, 92 * (pxPerDegree / 8.74))),
           strength: 96 * envelope,
         });
       });
 
-      const respawn = (particle: Particle) => {
-        resetParticle(particle, spawnBounds);
-
-        if (storms.length && Math.random() < 0.4) {
-          const storm = storms[Math.floor(Math.random() * storms.length)];
-          const angle = Math.random() * Math.PI * 2;
-          const radius = storm.coreRadius * (0.25 + Math.random() * 2.4);
-          const location = unprojectForView(
-            map,
-            storm.cx + Math.cos(angle) * radius,
-            storm.cy + Math.sin(angle) * radius,
-            width,
-            height,
-          );
-
-          particle.lon = location.lon;
-          particle.lat = location.lat;
+      // Batch paths by lifetime opacity rather than issuing one stroke per particle.
+      const paths = Array.from({ length: 5 }, () => new Path2D());
+      for (const p of particlesRef.current) {
+        const sx = p.px * scale + dx,
+          sy = p.py * scale + dy;
+        p.age += dt;
+        if (p.age > p.maxAge || sx < -16 || sy < -16 || sx > width + 16 || sy > height + 16) {
+          p.px = Math.random() * width;
+          p.py = Math.random() * height;
+          p.age = 0;
+          p.maxAge = 60 + Math.random() * 105;
+          continue;
         }
-      };
-
+        const base = sample(sx, sy);
+        const v = storms.length ? addStormWind(storms, sx, sy, base) : base;
+        const speed = Math.hypot(v.x, v.y);
+        const step = dt * Math.min(0.115, 0.045 + 0.22 / Math.max(1, speed));
+        p.px = sx + v.x * step;
+        p.py = sy + v.y * step;
+        if (speed < 0.4) continue;
+        const fade = Math.min(1, p.age / 14, (p.maxAge - p.age) / 22, 0.45 + speed / 24);
+        const path = paths[Math.floor(fade * 4.99)];
+        path.moveTo(sx, sy);
+        path.lineTo(p.px, p.py);
+      }
       context.lineCap = 'round';
-      context.lineJoin = 'round';
-      context.globalCompositeOperation = 'source-over';
-
-      const fieldBlend = Math.min(1, Math.max(0, (now - fieldChangedAtRef.current) / 1600));
-      particlesRef.current.forEach((particle) => {
-        if (cameraMoved || Number.isNaN(particle.px)) {
-          const projected = projectForView(map, particle.lon, particle.lat, width, height);
-          particle.px = projected.x;
-          particle.py = projected.y;
-        }
-
-        const startX = particle.px;
-        const startY = particle.py;
-        let renderSpeed = 0;
-
-        for (let step = 0; step < 2; step += 1) {
-          const wind = addStormWind(
-            storms,
-            startX,
-            startY,
-            fieldBlend < 1
-              ? mixWind(sampleWind(previousFieldRef.current, particle.lon, particle.lat),
-                sampleWind(field, particle.lon, particle.lat), fieldBlend)
-              : sampleWind(field, particle.lon, particle.lat),
-          );
-          const hours = (hoursPerFrame * dt) / 2;
-          const cosLat = Math.max(0.2, Math.cos((particle.lat * Math.PI) / 180));
-
-          renderSpeed = Math.max(renderSpeed, Math.hypot(wind.x, wind.y));
-          particle.lon += (wind.x * hours) / (MILES_PER_DEGREE * cosLat);
-          particle.lat -= (wind.y * hours) / MILES_PER_DEGREE;
-        }
-
-        const end = projectForView(map, particle.lon, particle.lat, width, height);
-        particle.age += dt;
-
-        const outOfData =
-          particle.lon < dataBounds.minLon ||
-          particle.lon > dataBounds.maxLon ||
-          particle.lat < dataBounds.minLat ||
-          particle.lat > dataBounds.maxLat;
-        const nearStorm = storms.some(
-          (storm) =>
-            Math.hypot(end.x - storm.cx, end.y - storm.cy) < storm.coreRadius * 6,
-        );
-
-        if (
-          particle.age > particle.maxAge ||
-          (outOfData && !bridgeViewportWind && !nearStorm) ||
-          end.x < -60 ||
-          end.x > width + 60 ||
-          end.y < -60 ||
-          end.y > height + 60 ||
-          Math.random() < 0.0028 * dt
-        ) {
-          respawn(particle);
-          return;
-        }
-
-        const fadeIn = Math.min(1, particle.age / 12);
-        const fadeOut = Math.min(1, (particle.maxAge - particle.age) / 30);
-        const speedAlpha = Math.min(0.88, 0.28 + renderSpeed / 80);
-        context.globalAlpha = Math.max(0.03, fadeIn * fadeOut * speedAlpha);
-        context.lineWidth = Math.min(1.9, 0.75 + renderSpeed / 42);
-        context.strokeStyle = speedColor(renderSpeed);
-        context.beginPath();
-        context.moveTo(startX, startY);
-        context.lineTo(end.x, end.y);
-        context.stroke();
-
-        particle.px = end.x;
-        particle.py = end.y;
+      context.lineWidth = 1.15;
+      context.strokeStyle = '#f2fbff';
+      paths.forEach((path, index) => {
+        context.globalAlpha = (index + 1) * 0.135;
+        context.stroke(path);
       });
-
+      context.globalAlpha = 1;
       boltsRef.current = boltsRef.current.filter((bolt) => now - bolt.bornAt < bolt.duration);
       boltsRef.current.forEach((bolt) => drawLightning(context, bolt, now, width, height));
 
@@ -1455,9 +827,11 @@ function WindCanvas({
       }
     };
     redrawRef.current = redraw;
-    const handleResize = () => { resize(); redraw(); };
-    const activeMap = mapRef.current;
-    activeMap?.on('move', redraw);
+    const handleResize = () => {
+      resize();
+      redraw();
+    };
+    map.on('move', redraw);
     resize();
     raf = requestAnimationFrame(animate);
     window.addEventListener('resize', handleResize);
@@ -1470,7 +844,7 @@ function WindCanvas({
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', handleResize);
-      activeMap?.off('move', redraw);
+      map.off('move', redraw);
       redrawRef.current = null;
       window.removeEventListener('dblclick', handleDoubleClick);
       window.removeEventListener('touchend', handleTouchEnd);
@@ -1478,240 +852,433 @@ function WindCanvas({
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [reducedMotion, useFallbackMap, mapRef]);
+  }, [reducedMotion, map, expanded]);
 
-  return <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      aria-hidden="true"
+    />
+  );
+}
+
+const units = { mph: 1, 'km/h': 1.609344, kt: 0.868976, 'm/s': 0.44704 };
+type Unit = keyof typeof units;
+const steps = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+
+function timeLabel(timestamp: string) {
+  return new Date(timestamp).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  });
+}
+
+function Reading({ map, field, unit }: { map: MapboxMap; field: Forecast; unit: Unit }) {
+  const [center, setCenter] = useState(() => map.getCenter().wrap());
+  useEffect(() => {
+    const move = () => setCenter(map.getCenter().wrap());
+    const inspect = (e: { lngLat: { lng: number; lat: number } }) =>
+      map.easeTo({ center: [e.lngLat.lng, e.lngLat.lat], duration: 300 });
+    map.on('move', move);
+    map.on('click', inspect);
+    return () => {
+      map.off('move', move);
+      map.off('click', inspect);
+    };
+  }, [map]);
+  const v = windAt(field.data, center.lng, center.lat);
+  const speed = Math.hypot(v.x, v.y);
+  const direction = ((Math.atan2(-v.x, v.y) * 180) / Math.PI + 360) % 360;
+  const from = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(direction / 45) % 8];
+  return (
+    <div className="wind-probe">
+      <span className="wind-dot" />
+      <div className="wind-panel wind-reading">
+        <strong>
+          {(speed * units[unit]).toFixed(1)} {unit}
+        </strong>
+        <span>{speed < 0.4 ? 'Calm' : 'from ' + from}</span>
+        <small>
+          {Math.abs(center.lat).toFixed(2)}°{center.lat >= 0 ? 'N' : 'S'} · {Math.abs(center.lng).toFixed(2)}°
+          {center.lng >= 0 ? 'E' : 'W'}
+        </small>
+      </div>
+    </div>
+  );
+}
+
+function Explorer({
+  field,
+  map,
+  hour,
+  setHour,
+  paused,
+  onPause,
+  onClose,
+  status,
+}: {
+  field: Forecast | null;
+  map: MapboxMap | null;
+  hour: number;
+  setHour: (hour: number) => void;
+  paused: boolean;
+  onPause: () => void;
+  onClose: () => void;
+  status: string;
+}) {
+  const [unit, setUnit] = useState<Unit>('mph');
+  const reduce = useReducedMotion();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [onClose]);
+
+  return (
+    <>
+      <div className="wind-brand wind-panel">
+        <WindToggleIcon />
+        <div>
+          <b>Surface wind</b>
+          <small>NOAA GFS · 10 m</small>
+        </div>
+      </div>
+      <button className="wind-close wind-panel" ref={closeRef} onClick={onClose} aria-label="Close wind map">
+        Back to site <span aria-hidden="true">×</span>
+      </button>
+      {field && map && <Reading field={field} map={map} unit={unit} />}
+      <div className="wind-zoom wind-panel">
+        <button aria-label="Zoom in" onClick={() => map?.zoomIn()}>
+          +
+        </button>
+        <button aria-label="Zoom out" onClick={() => map?.zoomOut()}>
+          −
+        </button>
+        <button
+          aria-label="Reset map view"
+          title="Reset view"
+          onClick={() => map?.easeTo({ center: [-123.5, 40.5], zoom: window.innerWidth < 640 ? 2.55 : 2.62 })}
+        >
+          <svg
+            width="19"
+            height="19"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 1v5m0 12v5M1 12h5m12 0h5" />
+            <circle cx="12" cy="12" r="2" />
+          </svg>
+        </button>
+      </div>
+      <div className="wind-deck wind-panel">
+        <div className="wind-data">
+          <div className="wind-valid">
+            <strong>{field ? timeLabel(field.valid) : 'Surface wind forecast'}</strong>
+            <small>{field ? 'GFS run · ' + timeLabel(field.run) : 'NOAA · 0.25° grid'}</small>
+          </div>
+          {!reduce && (
+            <button
+              onClick={onPause}
+              className="wind-motion"
+              aria-pressed={paused}
+              aria-label={paused ? 'Animate wind' : 'Pause animation'}
+              title={paused ? 'Animate wind' : 'Pause animation'}
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d={paused ? 'M3 1l11 7-11 7z' : 'M3 2h3v12H3zm7 0h3v12h-3z'} />
+              </svg>
+            </button>
+          )}
+          <div className="wind-scale">
+            <select
+              aria-label="Wind speed unit"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value as Unit)}
+            >
+              {Object.keys(units).map((key) => (
+                <option key={key}>{key}</option>
+              ))}
+            </select>
+            <div className="wind-key">
+              <div style={{ background: legend }} />
+              <div>
+                {[0, 10, 20, 30, 40, 50, 60].map((tick) => (
+                  <span key={tick}>
+                    {Math.round(tick * units[unit])}
+                    {tick === 60 ? '+' : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          className="wind-steps"
+          role="group"
+          aria-label="Forecast hour"
+          aria-busy={status === 'Loading wind…'}
+        >
+          {steps.map((step) => (
+            <button key={step} aria-pressed={step === hour} onClick={() => setHour(step)}>
+              {step ? '+' + step + 'h' : 'Now'}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function WindView({ expanded, close }: { expanded: boolean; close: () => void }) {
+  const [map, setMap] = useState<MapboxMap | null>(null);
+  const [config, setConfig] = useState(EMBEDDED_MAPBOX_CONFIG);
+  const [mapFailed, setMapFailed] = useState(false);
+  const [field, setField] = useState<Forecast | null>(null);
+  const [hour, setHour] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [weatherFailed, setWeatherFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [refresh, setRefresh] = useState(0);
+  const mapError = useCallback(() => setMapFailed(true), []);
+  const ready = useCallback((value: MapboxMap | null) => {
+    if (value) setMapFailed(false);
+    setMap(value);
+  }, []);
+  const root = useRef<HTMLDivElement>(null);
+  const selectedHour = expanded ? hour : 0;
+
+  useEffect(() => {
+    if (config) return;
+    const controller = new AbortController();
+    fetch('/api/mapbox-token', { signal: controller.signal })
+      .then((res) => res.json())
+      .then((next) => {
+        if (!next.token) throw new Error('Map unavailable');
+        if (!controller.signal.aborted)
+          setConfig({ token: next.token, styleUrl: next.styleUrl || DEFAULT_MAPBOX_STYLE_URL });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) mapError();
+      });
+    return () => controller.abort();
+  }, [config, retry, mapError]);
+
+  useEffect(() => {
+    if (map) return;
+    const timer = window.setTimeout(mapError, 20000);
+    return () => window.clearTimeout(timer);
+  }, [map, retry, mapError]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(
+      () => {
+        loadForecast(selectedHour, AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]))
+          .then((data) => {
+            if (!controller.signal.aborted) {
+              setField((current) =>
+                current?.run === data.run && current.valid === data.valid ? current : data,
+              );
+              setWeatherFailed(false);
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setWeatherFailed(true);
+          });
+      },
+      selectedHour ? 180 : 0,
+    );
+    const rollover = window.setTimeout(() => setRefresh((v) => v + 1), 3605000 - (Date.now() % 3600000));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.clearTimeout(rollover);
+    };
+  }, [selectedHour, refresh]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.getCanvas().tabIndex = expanded ? 0 : -1;
+    if (expanded) map.keyboard.enable();
+    else map.keyboard.disable();
+    map.resize();
+  }, [expanded, map]);
+
+  useEffect(() => {
+    const panel = root.current;
+    if (!expanded || !panel) return;
+    const siblings = Array.from(panel.parentElement!.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement && el !== panel && !el.inert,
+    );
+    siblings.forEach((el) => {
+      el.inert = true;
+    });
+    const overflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      siblings.forEach((el) => {
+        el.inert = false;
+      });
+      document.documentElement.style.overflow = overflow;
+    };
+  }, [expanded]);
+
+  const failed = mapFailed || weatherFailed;
+  const status = mapFailed
+    ? 'Map unavailable'
+    : weatherFailed
+      ? field
+        ? 'Update failed · showing previous forecast'
+        : 'Wind unavailable'
+      : !map || field?.hour !== selectedHour
+        ? 'Loading wind…'
+        : '';
+  return (
+    <div
+      className="wind-view"
+      data-expanded={expanded}
+      ref={root}
+      role={expanded ? 'dialog' : undefined}
+      aria-modal={expanded || undefined}
+      aria-label={expanded ? 'Wind map' : undefined}
+    >
+      {config && (
+        <MapboxBackdrop key={retry} config={config} onReady={ready} onError={mapError} expanded={expanded} />
+      )}
+      {map && field && <WindCanvas field={field} map={map} expanded={expanded} paused={paused} />}
+      {expanded ? (
+        <Explorer
+          field={field}
+          map={map}
+          hour={hour}
+          setHour={(value) => {
+            if (weatherFailed) setRefresh((v) => v + 1);
+            setHour(value);
+            setWeatherFailed(false);
+          }}
+          paused={paused}
+          onPause={() => setPaused((v) => !v)}
+          onClose={close}
+          status={status}
+        />
+      ) : (
+        <div className="wind-shade" />
+      )}
+      {status && (
+        <div role="status" className="wind-status wind-panel">
+          {status}
+          {failed && (
+            <button
+              onClick={() => {
+                if (mapFailed) {
+                  setRetry((v) => v + 1);
+                  setMapFailed(false);
+                }
+                if (weatherFailed) {
+                  setRefresh((v) => v + 1);
+                  setWeatherFailed(false);
+                }
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function WindMode() {
   const [enabled, setEnabled] = useState(false);
-  const [loadedPreference, setLoadedPreference] = useState(false);
-  const [payload, setPayload] = useState<WindPayload | null>(null);
-  const [windBounds, setWindBounds] = useState<GeoBounds | null>(null);
-  const [mapboxConfig, setMapboxConfig] = useState<MapboxConfig | null>(null);
-  const [mapboxReady, setMapboxReady] = useState(false);
-  const [showInteractionHint, setShowInteractionHint] = useState(false);
-  const mapboxRequestedRef = useRef(false);
-  const mapRef = useRef<MapboxMap | null>(null);
-  const activeMapboxConfig = EMBEDDED_MAPBOX_CONFIG ?? mapboxConfig;
-  const windRequestUrl = useMemo(() => windUrl(windBounds), [windBounds]);
+  const [expanded, setExpanded] = useState(false);
+  const touched = useRef(false);
+  const open = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      if (touched.current) return;
       const requested = new URLSearchParams(window.location.search).get('wind');
-      const saved = window.localStorage.getItem('taborlin-wind-mode');
-      setEnabled(requested === '1' || requested === 'true' || saved === 'true');
-      setLoadedPreference(true);
+      let saved = false;
+      try {
+        saved = localStorage.getItem('taborlin-wind-mode') === 'true';
+      } catch {}
+      setEnabled(requested ? ['1', 'true', 'map'].includes(requested) : saved);
+      setExpanded(requested === 'map');
     }, 0);
-
     return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
-    if (!loadedPreference) return;
-
-    window.localStorage.setItem('taborlin-wind-mode', String(enabled));
-
-    if (!enabled) return;
-
-    let cancelled = false;
-    let refreshTimer = 0;
-
-    const controller = new AbortController();
-    const refreshWind = () => {
-      fetch(windRequestUrl, { signal: controller.signal })
-        .then((response) => {
-          if (!response.ok) throw new Error('Wind request failed');
-          return response.json() as Promise<WindPayload>;
-        })
-        .then((data) => {
-          if (!cancelled) {
-            setPayload((current) => {
-              if (current?.source === 'Open-Meteo' && data.source !== 'Open-Meteo') {
-                return current;
-              }
-
-              // Equivalent refreshes should not trigger a new field transition.
-              if (current && JSON.stringify(current.points) === JSON.stringify(data.points)
-                && JSON.stringify(current.grid) === JSON.stringify(data.grid)
-                && current.dataUpdatedAt === data.dataUpdatedAt) return current;
-              return data;
-            });
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setPayload((current) =>
-              current ?? {
-                source: 'fallback',
-                attribution: 'Wind field fallback while Open-Meteo is unavailable',
-                fetchedAt: new Date().toISOString(),
-                dataUpdatedAt: null,
-                points: SAMPLE_FALLBACK,
-              },
-            );
-          }
-        });
-    };
-
-    refreshWind();
-    refreshTimer = window.setInterval(refreshWind, WIND_REFRESH_MS);
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      window.clearInterval(refreshTimer);
-    };
-  }, [enabled, loadedPreference, windRequestUrl]);
-
-  useEffect(() => {
     document.documentElement.classList.toggle('wind-mode-enabled', enabled);
-
-    return () => {
-      document.documentElement.classList.remove('wind-mode-enabled');
-    };
+    return () => document.documentElement.classList.remove('wind-mode-enabled');
   }, [enabled]);
 
-  useEffect(() => {
-    if (!enabled || activeMapboxConfig || mapboxRequestedRef.current) return;
-
-    mapboxRequestedRef.current = true;
-
-    let cancelled = false;
-    fetch('/api/mapbox-token')
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`Mapbox token endpoint returned ${response.status}`);
-        }
-        return response.json() as Promise<MapboxConfig>;
-      })
-      .then((config) => {
-        if (!cancelled && config.token) {
-          setMapboxConfig({
-            token: config.token,
-            styleUrl: config.styleUrl || DEFAULT_MAPBOX_STYLE_URL,
-          });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMapboxReady(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, activeMapboxConfig]);
-
-  useEffect(() => {
-    const showTimer = window.setTimeout(() => setShowInteractionHint(enabled), 0);
-
-    if (!enabled) {
-      return () => window.clearTimeout(showTimer);
+  const close = useCallback(() => {
+    setExpanded(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('wind') === 'map') {
+      url.searchParams.delete('wind');
+      window.history.replaceState(window.history.state, '', url);
     }
-
-    const hideTimer = window.setTimeout(() => setShowInteractionHint(false), 7800);
-    const hideOnInteraction = (event: WheelEvent | PointerEvent | TouchEvent) => {
-      if ('touches' in event ? event.touches.length > 1 : event.ctrlKey || event.metaKey) {
-        setShowInteractionHint(false);
-      }
-    };
-
-    window.addEventListener('wheel', hideOnInteraction, { passive: true });
-    window.addEventListener('pointerdown', hideOnInteraction, { passive: true });
-    window.addEventListener('touchstart', hideOnInteraction, { passive: true });
-
-    return () => {
-      window.clearTimeout(showTimer);
-      window.clearTimeout(hideTimer);
-      window.removeEventListener('wheel', hideOnInteraction);
-      window.removeEventListener('pointerdown', hideOnInteraction);
-      window.removeEventListener('touchstart', hideOnInteraction);
-    };
-  }, [enabled]);
-
-  const points = payload?.points.length ? payload.points : SAMPLE_FALLBACK;
-  const attribution =
-    payload?.source === 'Open-Meteo' ? 'Wind data: Open-Meteo' : 'Wind mode preview';
-  const updatedLabel = formatUtcTime(payload?.dataUpdatedAt ?? payload?.fetchedAt);
-  const windField = useMemo(() => buildWindField(points, payload?.grid), [points, payload?.grid]);
+    requestAnimationFrame(() => open.current?.focus({ preventScroll: true }));
+  }, []);
 
   return (
     <>
-      {enabled ? (
-        <div className="fixed inset-0 z-0 overflow-hidden bg-[#020711]">
-          <MapboxBackdrop
-            config={activeMapboxConfig}
-            onReady={setMapboxReady}
-            onBoundsChange={setWindBounds}
-            mapRef={mapRef}
-          />
-          <div className="absolute inset-0 bg-[#05060b]/36" aria-hidden="true" />
-          <div
-            className="absolute inset-0 bg-[radial-gradient(circle_at_28%_18%,rgba(31,105,150,0.16),transparent_32%),radial-gradient(circle_at_68%_42%,rgba(5,18,29,0.24),transparent_38%)]"
-            aria-hidden="true"
-          />
-          <WindCanvas field={windField} useFallbackMap={!mapboxReady} mapRef={mapRef} />
-          {showInteractionHint ? (
-            <div className="wind-interaction-hint pointer-events-none absolute right-[4.75rem] top-[4.25rem] z-50 flex w-48 flex-col items-center gap-1.5 rounded-md border border-sky-200/16 bg-[#05060b]/74 px-3 py-2 text-[10px] font-medium text-sky-100/70 shadow-[0_0_28px_rgba(56,189,248,0.16)] backdrop-blur-md sm:right-4 sm:top-[7.25rem] sm:w-auto sm:items-start sm:text-[11px]">
-              <div className="flex items-center justify-center gap-2 sm:justify-start">
-                <span className="hidden rounded border border-sky-100/18 bg-sky-100/8 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.14em] text-sky-100/80 sm:inline">
-                  Ctrl/Cmd
-                </span>
-                <span className="wind-interaction-track hidden sm:block" aria-hidden="true">
-                  <span />
-                </span>
-                <span className="hidden sm:inline">drag / scroll</span>
-                <span className="wind-touch-dots sm:hidden" aria-hidden="true">
-                  <span />
-                  <span />
-                </span>
-                <span className="sm:hidden">2 fingers: move / zoom</span>
-              </div>
-              <div className="flex items-center justify-center gap-1.5 text-sky-100/60 sm:justify-start">
-                <span className="hidden sm:inline">
-                  Ctrl/Cmd double-click: hurricane / lightning
-                </span>
-                <span className="sm:hidden">2-finger double-tap: hurricane / lightning</span>
-              </div>
-            </div>
-          ) : null}
-          <p className="absolute bottom-2 right-3 text-[8px] uppercase tracking-[0.14em] text-[#d6edf8]/24">
-            {payload?.source === 'Open-Meteo' ? (
-              <>
-                Wind data:{' '}
-                <a
-                  href="https://open-meteo.com/"
-                  target="_blank"
-                  rel="noopener"
-                  className="underline-offset-2 hover:underline"
-                >
-                  Open-Meteo
-                </a>
-                {updatedLabel ? <> · updated {updatedLabel}</> : null}
-              </>
-            ) : (
-              attribution
-            )}
-          </p>
+      {(enabled || expanded) && <WindView expanded={expanded} close={close} />}
+      {!expanded && (
+        <div className="wind-actions">
+          <button
+            aria-label={enabled ? 'Disable wind background' : 'Enable wind background'}
+            title={enabled ? 'Disable wind background' : 'Enable wind background'}
+            aria-pressed={enabled}
+            onClick={() => {
+              touched.current = true;
+              setEnabled(!enabled);
+              try {
+                localStorage.setItem('taborlin-wind-mode', String(!enabled));
+              } catch {}
+            }}
+          >
+            <WindToggleIcon />
+          </button>
+          <button
+            ref={open}
+            onClick={() => {
+              touched.current = true;
+              setExpanded(true);
+            }}
+          >
+            Wind map
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <path d="M3 13L13 3M4 3h9v9" />
+            </svg>
+          </button>
         </div>
-      ) : null}
-
-      <button
-        type="button"
-        aria-pressed={enabled}
-        aria-label={enabled ? 'Disable wind background' : 'Enable wind background'}
-        title={enabled ? 'Disable wind background' : 'Enable wind background'}
-        onClick={() => setEnabled((value) => !value)}
-        className={`fixed right-4 top-[4.25rem] z-[60] flex h-10 w-10 items-center justify-center rounded-md border text-lg backdrop-blur-md transition-colors sm:top-3 ${
-          enabled
-            ? 'border-sky-300/45 bg-sky-300/12 text-sky-100 shadow-[0_0_24px_rgba(56,189,248,0.22)]'
-            : 'border-[#2a2a35] bg-[#06060B]/72 text-[#a1a1aa] hover:border-[#3a3a45] hover:text-[#fafafa]'
-        }`}
-      >
-        <WindToggleIcon />
-      </button>
+      )}
     </>
   );
 }

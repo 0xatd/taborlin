@@ -47,13 +47,7 @@ export default function RootLayout({
               url: 'https://taborlin.co',
               description:
                 'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-              sameAs: [
-                'https://cheaptokens.ai',
-                'https://champion.taborlin.co',
-                'https://soshi.taborlin.co',
-                'https://spatix.io',
-                'https://onchain-wallets-dashboard.vercel.app',
-              ],
+              sameAs: ['https://github.com/0xatd'],
             }),
           }}
         />

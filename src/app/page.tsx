@@ -43,6 +43,7 @@ const work = [
     title: 'CheapTokens',
     label: 'Discounted AI inference credits for developers',
     url: 'https://cheaptokens.ai',
+    action: 'Open product',
     status: 'Live product',
     metric: 'Revenue product with checkout and API-key provisioning',
     image: '/product-screenshots/cheaptokens.png',
@@ -53,18 +54,20 @@ const work = [
   {
     title: 'Champion',
     label: 'Sales memory for AE and BD workflows',
-    url: 'https://champion.taborlin.co',
-    status: 'Private alpha',
+    url: 'https://github.com/0xatd/0xatd/blob/main/projects/champion.md',
+    action: 'Read case study',
+    status: 'Retired',
     metric: 'Account research, follow-up, and deal memory',
     image: '/product-screenshots/champion.png',
     imageAlt: 'Champion homepage for a personal AI rolodex for successful account executives',
     description:
-      'Champion is a private sales-memory tool for account research, contacts, meetings, follow-up, and next-best actions, built around the relationship context that usually gets lost inside company CRMs.',
+      'Champion brought account research, meeting notes, and follow-ups together so sales teams could pick up a conversation where they left off. We retired the service in September 2026.',
   },
   {
     title: 'Soshi',
     label: 'Audience growth tool',
-    url: 'https://soshi.taborlin.co',
+    url: '/soshi',
+    action: 'View project',
     status: 'Internal tool',
     metric: 'Content ideas, scheduling, analytics, and repeatable growth loops',
     image: '/product-screenshots/soshi.png',
@@ -184,8 +187,7 @@ function Work() {
         <div className="mb-12">
           <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Products & Tools</h2>
           <p className="text-sm text-[#a1a1aa] max-w-2xl">
-            Live products and working tools from Taborlin: AI infrastructure, sales memory,
-            and audience growth.
+            Selected work in AI infrastructure, sales research, and audience growth.
           </p>
         </div>
         <div className="space-y-5">
@@ -200,9 +202,9 @@ function Work() {
                 <div className={imageOnRight ? 'grid lg:grid-cols-[0.92fr_1.08fr]' : 'grid lg:grid-cols-[1.08fr_0.92fr]'}>
                   <a
                     href={item.url}
-                    target="_blank"
+                    target={item.url.startsWith('/') ? undefined : '_blank'}
                     rel="noopener"
-                    aria-label={`Open ${item.title}`}
+                    aria-label={`${item.title} — ${item.action}`}
                     className={`relative block aspect-[16/10] overflow-hidden border-b border-[#1f1f28] bg-[#06060B] lg:border-b-0 ${
                       imageOnRight ? 'lg:order-2 lg:border-l' : 'lg:border-r'
                     }`}
@@ -226,7 +228,7 @@ function Work() {
                       </div>
                       <a
                         href={item.url}
-                        target="_blank"
+                        target={item.url.startsWith('/') ? undefined : '_blank'}
                         rel="noopener"
                         className="text-xl font-semibold text-[#fafafa] hover:text-blue-400 transition-colors"
                       >
@@ -240,11 +242,11 @@ function Work() {
                     </div>
                     <a
                       href={item.url}
-                      target="_blank"
+                      target={item.url.startsWith('/') ? undefined : '_blank'}
                       rel="noopener"
                       className="mt-6 inline-flex w-fit text-sm text-[#fafafa] border border-[#2a2a35] hover:border-[#3a3a45] transition-colors px-4 py-2 rounded-md font-medium"
                     >
-                      Open product
+                      {item.action}
                     </a>
                   </div>
                 </div>

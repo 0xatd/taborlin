@@ -6,32 +6,61 @@ import { test } from 'node:test';
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
-  args: ['--no-sandbox', '--enable-webgl', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  args: [
+    '--no-sandbox',
+    '--enable-webgl',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+  ],
 });
 const base = process.env.BASE_URL || 'http://localhost:3187';
-const fixture = (speed) => ({
-  source: 'Open-Meteo', dataUpdatedAt: '2026-09-11T17:30',
-  grid: { longitudes: [-280, -140, 0], latitudes: [-60, 0, 80] },
-  points: [-60, 0, 80].flatMap(lat => [-280, -140, 0].map(lon => ({ lat, lon, speedMph: speed, directionDegrees: 260 }))),
-});
+const fixture = (hour) => {
+  const body = Buffer.alloc(1440 * 721 * 2, Buffer.from([156 + hour, 128]));
+  return {
+    body,
+    contentType: 'application/octet-stream',
+    headers: {
+      'X-Wind-Valid': new Date(Date.UTC(2026, 11, 17, 12 + hour)).toISOString(),
+      'X-Wind-Run': '2026-12-17T06:00:00Z',
+    },
+  };
+};
 try {
   await test('wind continuity and interaction regressions', async (t) => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 }, hasTouch: true });
     const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
-    let speed = 10;
+    page.on('pageerror', (e) => errors.push(e.message));
+    let fail = false;
     let requests = 0;
-    await page.route('**/api/wind*', route => { requests++; return route.fulfill({ json: fixture(speed) }); });
+    await page.route('**/api/wind/field*', (route) => {
+      requests++;
+      const hour = Number(new URL(route.request().url()).searchParams.get('hour'));
+      return route.fulfill(fail ? { status: 503, body: 'Unavailable' } : fixture(hour));
+    });
     // Real Mapbox camera, deterministic tile-free style, no provider credentials.
-    await page.route('**/api/mapbox-token', route => route.fulfill({ json: { token: 'pk.test', styleUrl: `${base}/test-map-style` } }));
-    await page.route('**/test-map-style', route => route.fulfill({ json: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#07101a' } }] } }));
+    await page.route('**/api/mapbox-token', (route) =>
+      route.fulfill({ json: { token: 'pk.test', styleUrl: `${base}/test-map-style` } }),
+    );
+    await page.route('**/test-map-style', (route) =>
+      route.fulfill({
+        json: {
+          version: 8,
+          sources: {},
+          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#07101a' } }],
+        },
+      }),
+    );
     await page.addInitScript(() => {
       window.windProbe = { sizes: 0, reprojections: 0, lightning: 0 };
       const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
-      Object.defineProperty(HTMLCanvasElement.prototype, 'width', { ...width, set(value) {
-        if (this.classList.contains('absolute')) window.windProbe.sizes++;
-        width.set.call(this, value);
-      } });
+      Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+        ...width,
+        set(value) {
+          if (this.classList.contains('absolute')) window.windProbe.sizes++;
+          width.set.call(this, value);
+        },
+      });
       const draw = CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage = function (...args) {
         if (this.canvas.classList.contains('absolute')) window.windProbe.reprojections++;
@@ -46,19 +75,20 @@ try {
     await page.goto(`${base}/?wind=1`);
     await page.waitForFunction(() => document.querySelector('.wind-mapbox')?.dataset.center);
     await page.waitForTimeout(2300);
-    const camera = () => page.locator('.wind-mapbox').evaluate(e => e.dataset.center);
-    await t.test('panning reprojects existing trails and data refresh does not reset canvas', async () => {
+    const camera = () => page.locator('.wind-mapbox').evaluate((e) => e.dataset.center);
+    await t.test('panning reprojects trails without another network request', async () => {
       const initial = await camera();
       const before = await page.evaluate(() => ({ ...window.windProbe }));
-      speed = 25;
       const oldRequests = requests;
       await page.keyboard.down('Control');
-      await page.mouse.move(600, 400); await page.mouse.down();
-      await page.mouse.move(800, 480, { steps: 12 }); await page.mouse.up();
+      await page.mouse.move(600, 400);
+      await page.mouse.down();
+      await page.mouse.move(800, 480, { steps: 12 });
+      await page.mouse.up();
       await page.keyboard.up('Control');
       assert.notEqual(await camera(), initial);
       await page.waitForTimeout(2300);
-      assert.ok(requests > oldRequests, 'new viewport must fetch wind');
+      assert.equal(requests, oldRequests, 'global wind field covers every viewport');
       const after = await page.evaluate(() => ({ ...window.windProbe }));
       assert.ok(after.reprojections > before.reprojections, 'trail bitmap must follow the map');
       assert.equal(after.sizes, before.sizes, 'data update must not clear/reset the canvas');
@@ -75,14 +105,68 @@ try {
         const tap = () => {
           const a = new Touch({ identifier: 1, target, clientX: 650, clientY: 350 });
           const b = new Touch({ identifier: 2, target, clientX: 700, clientY: 350 });
-          const emit = (type, touches, changedTouches) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches }));
-          emit('touchstart', [a], [a]); emit('touchstart', [a, b], [b]);
-          emit('touchend', [b], [a]); emit('touchend', [], [b]);
+          const emit = (type, touches, changedTouches) =>
+            target.dispatchEvent(
+              new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches }),
+            );
+          emit('touchstart', [a], [a]);
+          emit('touchstart', [a, b], [b]);
+          emit('touchend', [b], [a]);
+          emit('touchend', [], [b]);
         };
         // First double-tap makes a hurricane; second makes observable lightning.
-        tap(); tap(); tap(); tap();
+        tap();
+        tap();
+        tap();
+        tap();
       });
       await page.waitForFunction(() => window.windProbe.lightning > 0, null, { timeout: 3000 });
+    });
+    await t.test('fullscreen gets native drag, zoom, forecast, units and retry controls', async () => {
+      await page.getByRole('button', { name: 'Wind map', exact: true }).click();
+      await page.locator('.wind-reading').waitFor();
+      const center = await camera();
+      const count = requests;
+      await page.mouse.move(240, 300);
+      await page.mouse.down();
+      await page.mouse.move(440, 320, { steps: 8 });
+      await page.mouse.up();
+      await page.waitForFunction(
+        (initial) => document.querySelector('.wind-mapbox').dataset.center !== initial,
+        center,
+      );
+      const zoom = await page.locator('.wind-mapbox').getAttribute('data-zoom');
+      await page.mouse.wheel(0, -240);
+      await page.waitForFunction(
+        (value) => document.querySelector('.wind-mapbox').dataset.zoom !== value,
+        zoom,
+      );
+      assert.equal(requests, count);
+      await page.getByLabel('Wind speed unit').selectOption('kt');
+      assert.match(await page.locator('.wind-reading').innerText(), /kt/);
+      const current = await page.locator('.wind-reading strong').innerText();
+      const before = await page.evaluate(() => window.windProbe.sizes);
+      await page.getByRole('button', { name: '+6h', exact: true }).click();
+      await page.waitForFunction(
+        (old) => document.querySelector('.wind-reading strong').innerText !== old,
+        current,
+      );
+      assert.equal(
+        await page.evaluate(() => window.windProbe.sizes),
+        before,
+        'data update must not reset the canvas',
+      );
+      await page.getByRole('button', { name: 'Pause animation' }).click();
+      await page.getByRole('button', { name: 'Animate wind' }).click();
+      fail = true;
+      await page.getByRole('button', { name: '+9h', exact: true }).click();
+      await page.getByText(/Update failed/).waitFor({ timeout: 5000 });
+      assert.match(await page.locator('.wind-valid').innerText(), /18:00/);
+      fail = false;
+      await page.getByRole('button', { name: 'Retry' }).click();
+      await page.getByText(/21:00/).waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.locator('[role=dialog]').waitFor({ state: 'detached', timeout: 5000 });
     });
     await t.test('page remains scrollable and the effect can be disabled', async () => {
       await page.mouse.move(700, 300);
@@ -94,30 +178,52 @@ try {
     });
     await page.close();
   });
-} finally { await browser.close(); }
+} finally {
+  await browser.close();
+}
 
 await test('wind API bounds, fresh-cache expiry, and provider recovery', async () => {
   const { readFileSync } = await import('node:fs');
   const { default: ts } = await import('typescript');
   const { default: vm } = await import('node:vm');
   const source = readFileSync(new URL('../src/app/api/wind/route.ts', import.meta.url), 'utf8');
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
   let now = Date.now();
   let calls = 0;
   let fail = false;
   const exports = {};
   vm.runInNewContext(code, {
-    exports, URL, AbortSignal, setTimeout,
-    Date: class extends Date { static now() { return now; } },
+    exports,
+    URL,
+    AbortSignal,
+    setTimeout,
+    Date: class extends Date {
+      static now() {
+        return now;
+      }
+    },
     console: { error() {} },
     require: () => ({ NextResponse: { json: (body, options) => ({ body, headers: options.headers }) } }),
-    fetch: async url => {
+    fetch: async (url) => {
       calls++;
       if (fail) return { ok: false, status: 429 };
-      return { ok: true, json: async () => url.searchParams.get('latitude').split(',').map(() => ({ current: { time: '2026-09-11T17:30', wind_speed_10m: 12, wind_direction_10m: 270 } })) };
+      // Exercise a realistic request-size limit even when the provider is mocked.
+      if (url.href.length > 8192) return { ok: false, status: 414 };
+      return {
+        ok: true,
+        json: async () =>
+          url.searchParams
+            .get('latitude')
+            .split(',')
+            .map(() => ({
+              current: { time: '2026-09-11T17:30', wind_speed_10m: 12, wind_direction_10m: 270 },
+            })),
+      };
     },
   });
-  const get = path => exports.GET({ url: `http://localhost${path}` });
+  const get = (path) => exports.GET({ url: `http://localhost${path}` });
   const initial = await get('/api/wind');
   assert.equal(initial.body.source, 'Open-Meteo');
   assert.equal(initial.body.points.length, 220);
@@ -126,11 +232,57 @@ await test('wind API bounds, fresh-cache expiry, and provider recovery', async (
   now += 6 * 60 * 1000;
   await get('/api/wind');
   assert.equal(calls, 2, 'expired values are not served as fresh');
+  const zoomed = await get('/api/wind?west=-100&south=37.5&east=-72&north=50');
+  assert.equal(zoomed.body.source, 'Open-Meteo', 'zoom must not silently switch to simulated wind');
+  assert.equal(zoomed.body.points.length, 589);
+  assert.ok(zoomed.body.points.every((point) => point.speedMph === 12 && point.directionDegrees === 270));
   const region = await get('/api/wind?west=-126&south=30&east=-115&north=43');
   assert.ok(region.body.points.length > 220 && region.body.points.length <= 600);
   now += 6 * 60 * 1000;
   fail = true;
-  assert.equal((await get('/api/wind')).body.source, 'fallback');
+  assert.equal((await get('/api/wind')).body.source, 'unavailable');
   fail = false;
-  assert.equal((await get('/api/wind')).body.source, 'Open-Meteo', 'failed fetch is evicted so recovery can retry');
+  assert.equal(
+    (await get('/api/wind')).body.source,
+    'Open-Meteo',
+    'failed fetch is evicted so recovery can retry',
+  );
+});
+
+await test('GFS sampling wraps longitudes and converts northward winds to screen coordinates', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { default: ts } = await import('typescript');
+  const { default: vm } = await import('node:vm');
+  const source = readFileSync(new URL('../src/app/wind-field.ts', import.meta.url), 'utf8');
+  const exports = {};
+  vm.runInNewContext(
+    ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    { exports },
+  );
+  const data = new Uint8Array(1440 * 721 * 2).fill(128);
+  data[2 * (360 * 1440)] = 140;
+  data[2 * (360 * 1440) + 1] = 140;
+  const origin = exports.windAt(data, 0, 0);
+  assert.ok(origin.x > 1 && origin.y === -origin.x);
+  assert.equal(exports.windAt(data, -0.125, 0).x, origin.x / 2);
+  assert.equal(exports.windAt(data, 359.875, 0).x, origin.x / 2);
+  assert.equal(exports.windAt(data, -720, 0).x, origin.x);
+  assert.equal(exports.windAt(data, 360, -90).x, 0);
+  const invalid = await fetch(base + '/api/wind/field?hour=1');
+  assert.equal(invalid.status, 400);
+});
+
+await test('homepage keeps projects reachable and ORPG unlisted', async () => {
+  const homepage = await (await fetch(base)).text();
+  assert.ok(homepage.includes('https://cheaptokens.ai'));
+  assert.ok(homepage.includes('https://github.com/0xatd/0xatd/blob/main/projects/champion.md'));
+  assert.ok(homepage.includes('href="/soshi"'));
+  assert.doesNotMatch(homepage, /(?:soshi|champion)\.taborlin\.co|href="\/orpg"/);
+  assert.equal((await fetch(base + '/soshi')).status, 200);
+  const game = await (await fetch(base + '/orpg')).text();
+  assert.match(game, /noindex/);
+  assert.match(game, /href="https:\/\/orpg\.taborlin\.co/);
+  assert.doesNotMatch(await (await fetch(base + '/sitemap.xml')).text(), /\/orpg/);
 });

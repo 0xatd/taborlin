@@ -30,7 +30,8 @@ type SanitizedWindPoint = WindPoint & {
   observedAt?: string;
 };
 
-const OPEN_METEO_CHUNK_SIZE = 600;
+// Keep the default grid in one GET and split larger grids before the URL gets too long.
+const OPEN_METEO_CHUNK_SIZE = 220;
 const OPEN_METEO_CHUNK_DELAY_MS = 500;
 const DEFAULT_MAX_SAMPLE_POINTS = 220;
 const VIEWPORT_MAX_SAMPLE_POINTS = 600;
@@ -214,14 +215,6 @@ function gridPoints(grid: { latitudes: number[]; longitudes: number[] }) {
   return grid.latitudes.flatMap((lat) => grid.longitudes.map((lon) => ({ lat, lon })));
 }
 
-function fallbackField(points: { lat: number; lon: number }[]): WindPoint[] {
-  return points.map((point, index) => ({
-    ...point,
-    speedMph: 9 + ((index * 7) % 18),
-    directionDegrees: 245 + ((index * 17) % 70),
-  }));
-}
-
 function sanitizePoint(
   point: OpenMeteoPoint | undefined,
   fallback: { lat: number; lon: number },
@@ -229,14 +222,17 @@ function sanitizePoint(
   const speed = point?.current?.wind_speed_10m;
   const direction = point?.current?.wind_direction_10m;
   const observedAt = point?.current?.time;
+  if (typeof speed !== 'number' || !Number.isFinite(speed) ||
+      typeof direction !== 'number' || !Number.isFinite(direction) || !observedAt) {
+    throw new Error('Incomplete Open-Meteo response');
+  }
 
   return {
     lat: fallback.lat,
     lon: fallback.lon,
-    speedMph: typeof speed === 'number' && Number.isFinite(speed) ? speed : 0,
-    directionDegrees:
-      typeof direction === 'number' && Number.isFinite(direction) ? direction : 270,
-    observedAt: typeof observedAt === 'string' ? observedAt : undefined,
+    speedMph: speed,
+    directionDegrees: direction,
+    observedAt,
   };
 }
 
@@ -282,7 +278,8 @@ async function fetchOpenMeteoPoints(points: { lat: number; lon: number }[]) {
 
 async function fetchFreshOpenMeteoPoints(points: { lat: number; lon: number }[]) {
   const latitude = points.map((point) => point.lat).join(',');
-  const longitude = points.map((point) => normalizeLongitude(point.lon)).join(',');
+  // Wrapping can turn -108.333 into -108.33299999999997. Restore the grid precision.
+  const longitude = points.map((point) => roundCoordinate(normalizeLongitude(point.lon))).join(',');
   const url = new URL('https://api.open-meteo.com/v1/forecast');
 
   url.searchParams.set('latitude', latitude);
@@ -364,20 +361,8 @@ export async function GET(request: Request) {
     console.error('Wind mode Open-Meteo fetch failed', error);
 
     return NextResponse.json(
-      {
-        source: 'fallback',
-        attribution: 'Wind field fallback while Open-Meteo is unavailable',
-        fetchedAt: new Date().toISOString(),
-        dataUpdatedAt: null,
-        bounds,
-        grid,
-        points: fallbackField(samplePoints),
-      },
-      {
-        headers: {
-          'Cache-Control': 'public, s-maxage=120, stale-while-revalidate=600',
-        },
-      },
+      { source: 'unavailable', dataUpdatedAt: null, points: [] },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 }
