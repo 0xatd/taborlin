@@ -541,7 +541,7 @@ function MapboxBackdrop({
   }, [config, onReady, onError]);
 
   return (
-    <div ref={mapNodeRef} className="wind-mapbox absolute inset-0 h-full w-full" aria-hidden={!expanded} />
+    <div ref={mapNodeRef} className="wind-mapbox absolute inset-0 h-full w-full" inert={!expanded} />
   );
 }
 
@@ -902,7 +902,7 @@ function Reading({ map, field, unit }: { map: MapboxMap; field: Forecast; unit: 
       <div className="wind-panel wind-reading">
         <strong>
           {(speed * units[unit]).toFixed(1)} {unit}
-        </strong>
+        </strong>{' '}
         <span>{speed < 0.4 ? 'Calm' : 'from ' + from}</span>
         <small>
           {Math.abs(center.lat).toFixed(2)}°{center.lat >= 0 ? 'N' : 'S'} · {Math.abs(center.lng).toFixed(2)}°
@@ -1181,6 +1181,7 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
     <div
       className="wind-view"
       data-expanded={expanded}
+      data-unavailable={failed && !expanded}
       ref={root}
       role={expanded ? 'dialog' : undefined}
       aria-modal={expanded || undefined}
@@ -1208,7 +1209,7 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
       ) : (
         <div className="wind-shade" />
       )}
-      {status && (expanded || failed) && (
+      {status && expanded && (
         <div role="status" className="wind-status wind-panel">
           {status}
           {failed && (
@@ -1239,21 +1240,20 @@ const WIND_STORAGE_KEY = 'taborlin-wind-mode-v2';
 
 /** URL and a saved toggle win. Otherwise the ambient background starts on. */
 function ambientWindEnabled(requested: string | null, saved: string | null, reduceMotion: boolean) {
-  if (requested) return ['1', 'true', 'map'].includes(requested);
+  if (requested && requested !== 'map') return ['1', 'true'].includes(requested);
   if (saved === 'true') return true;
   if (saved === 'false') return false;
   return !reduceMotion;
 }
 
-export default function WindMode() {
+export default function WindMode({ children }: { children: React.ReactNode }) {
   const [enabled, setEnabled] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const touched = useRef(false);
   const open = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    // Runs right after hydration, so the server and first client render match.
-    if (!touched.current) {
+    function sync() {
       const requested = new URLSearchParams(window.location.search).get('wind');
       let saved: string | null = null;
       try {
@@ -1261,10 +1261,11 @@ export default function WindMode() {
       } catch {}
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       setEnabled(ambientWindEnabled(requested, saved, reduceMotion));
-      // Only an explicit ?wind=map opens the interactive map. The ambient
-      // background never traps scrolling.
       setExpanded(requested === 'map');
     }
+    if (!touched.current) sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
   }, []);
 
   useEffect(() => {
@@ -1273,56 +1274,78 @@ export default function WindMode() {
   }, [enabled]);
 
   const close = useCallback(() => {
-    setExpanded(false);
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('wind') === 'map') {
+    // Direct links have no in-site history entry to go back to.
+    if (window.history.state?.windExplorer) {
+      window.history.back();
+    } else {
+      const url = new URL(window.location.href);
       url.searchParams.delete('wind');
-      window.history.replaceState(window.history.state, '', url);
+      window.history.replaceState(null, '', url);
+      setExpanded(false);
     }
-    requestAnimationFrame(() => open.current?.focus({ preventScroll: true }));
   }, []);
+
+  const wasExpanded = useRef(false);
+  useEffect(() => {
+    if (!expanded && wasExpanded.current) open.current?.focus({ preventScroll: true });
+    wasExpanded.current = expanded;
+  }, [expanded]);
 
   return (
     <>
       {(enabled || expanded) && <WindView expanded={expanded} close={close} />}
-      {!expanded && (
-        <div className="wind-actions">
-          <button
-            aria-label={enabled ? 'Disable wind background' : 'Enable wind background'}
-            title={enabled ? 'Disable wind background' : 'Enable wind background'}
-            aria-pressed={enabled}
-            onClick={() => {
-              touched.current = true;
-              setEnabled(!enabled);
-              try {
-                localStorage.setItem(WIND_STORAGE_KEY, String(!enabled));
-              } catch {}
-            }}
-          >
-            <WindToggleIcon />
-          </button>
-          <button
-            ref={open}
-            onClick={() => {
-              touched.current = true;
-              setExpanded(true);
-            }}
-          >
-            Wind map
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
+      <header className="site-header">
+        <div className="site-bar">
+          {children}
+          <div className="wind-actions">
+            <button
+              aria-label={enabled ? 'Disable wind background' : 'Enable wind background'}
+              title={enabled ? 'Disable wind background' : 'Enable wind background'}
+              aria-pressed={enabled}
+              onClick={() => {
+                touched.current = true;
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('wind')) {
+                  url.searchParams.delete('wind');
+                  window.history.replaceState(null, '', url);
+                }
+                setEnabled(!enabled);
+                try {
+                  localStorage.setItem(WIND_STORAGE_KEY, String(!enabled));
+                } catch {}
+              }}
             >
-              <path d="M3 13L13 3M4 3h9v9" />
-            </svg>
-          </button>
+              <WindToggleIcon />
+            </button>
+            <button
+              ref={open}
+              aria-label="Wind map"
+              aria-haspopup="dialog"
+              onClick={() => {
+                touched.current = true;
+                const url = new URL(window.location.href);
+                url.searchParams.set('wind', 'map');
+                window.history.pushState({ windExplorer: true }, '', url);
+                setExpanded(true);
+              }}
+            >
+              <span className="wind-label">Wind map</span>
+              <span className="map-label">Map</span>
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <path d="M3 13L13 3M4 3h9v9" />
+              </svg>
+            </button>
+          </div>
         </div>
-      )}
+      </header>
     </>
   );
 }

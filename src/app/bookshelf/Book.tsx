@@ -61,6 +61,8 @@ export function Cover({ book, small = false }: { book: Book; small?: boolean }) 
               : `https://covers.openlibrary.org/b/${id}-${small ? 'M' : 'L'}.jpg?default=false`
           }
           style={{ opacity: loaded === id ? 1 : 0 }}
+          width={small ? 180 : 360}
+          height={small ? 277 : 554}
           alt=""
           loading={featured && small ? 'eager' : 'lazy'}
           referrerPolicy="no-referrer"

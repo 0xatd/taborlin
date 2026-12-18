@@ -96,7 +96,7 @@ export default function LogoStrip() {
   return (
     <section className="pb-20 sm:pb-24">
       <div className="max-w-4xl mx-auto px-6 mb-8 text-center">
-        <p className="text-xs text-[#a1a1aa]/40 uppercase tracking-widest">
+        <p className="text-xs text-[#c3c9d5] uppercase tracking-widest">
           Previously at
         </p>
       </div>

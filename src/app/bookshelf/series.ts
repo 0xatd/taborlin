@@ -78,7 +78,7 @@ const selections: Selection[] = [
       work: 'OL82563W',
     },
     series: 'Harry Potter',
-    aliases: 'Hogwarts Wizarding World',
+    aliases: 'Hogwarts Wizarding World Philosopher’s Stone',
     reminders: [
       'A letter, a train from Platform Nine and Three-Quarters and Harry’s first year at Hogwarts.',
       'A warning from a house-elf precedes a string of mysterious attacks at Hogwarts.',
@@ -116,7 +116,7 @@ const selections: Selection[] = [
       work: 'OL257943W',
     },
     series: 'A Song of Ice and Fire',
-    aliases: 'Westeros Game of Thrones',
+    aliases: 'Westeros Game of Thrones ASOIAF',
     reminders: [
       'Ned Stark rides south to serve his old friend while something stirs beyond the Wall.',
       'Rival kings divide the realm, and Tyrion prepares King’s Landing for an attack by sea.',
@@ -153,7 +153,7 @@ const selections: Selection[] = [
     series: 'Dune',
     display: 1,
     aliases: 'Arrakis',
-    jackets: [980253, 6976407, 6711531, 284530, 5536140],
+    jackets: [15209755, 6976407, 6711531, 284530, 284478],
     reminders: [
       'House Atreides takes control of Arrakis, a desert planet where water is precious and spice makes interstellar travel possible.',
     ],
@@ -244,7 +244,7 @@ const selections: Selection[] = [
       cover: 14850766,
     },
     series: 'The Kingkiller Chronicle',
-    aliases: 'Temerant Kvothe',
+    aliases: 'Temerant Kvothe Taborlin',
     description:
       'A traveling chronicler finds a quiet innkeeper who knows the truth about the legendary Kvothe.',
     volumes: [
@@ -255,16 +255,16 @@ const selections: Selection[] = [
     ],
     jackets: [15130127, 8542103, 15247743],
     reminders: [
-      'At the Waystone Inn, a man known as Kote begins telling the story of how he became Kvothe.',
+      'At the Waystone Inn, Kote begins telling the story of how he became Kvothe. The studio takes its name from Taborlin the Great, the legendary wizard in Kvothe’s stories.',
       'On the second day of his story, Kvothe leaves the University to seek a patron far from home.',
       'A companion novella following Auri through a week in the Underthing.',
       'A companion novella following Bast as he trades favors in the village of Newarre.',
     ],
   },
   {
-    book: { title: 'The Eye of the World', author: 'Robert Jordan' },
+    book: { title: 'The Eye of the World', author: 'Robert Jordan', cover: 15087256, work: 'OL7924103W' },
     series: 'The Wheel of Time',
-    aliases: 'Two Rivers Rand',
+    aliases: 'Two Rivers Rand WoT',
     description:
       'A stranger arrives in the Two Rivers just before a spring festival. Soon five villagers are on a journey that will bring them face to face with the past.',
     volumes: [
@@ -284,7 +284,8 @@ const selections: Selection[] = [
       'A Memory of Light',
     ],
     jackets: [
-      0, 0, 0, 603821, 182398, 10293497, 182462, 15240561, 604208, 183300, 14658062, 14658162, 14658328,
+      603289, 603239, 603240, 603821, 603241, 14597377, 603820, 604301, 604208, 604346,
+      15240017, 15240595, 14658327,
     ],
   },
   {
@@ -344,7 +345,7 @@ const selections: Selection[] = [
       work: 'OL27513W',
     },
     series: 'The Lord of the Rings',
-    aliases: 'Middle-earth Tolkien Frodo',
+    aliases: 'Middle-earth Tolkien Frodo LOTR',
     description:
       'Frodo Baggins leaves the Shire with the One Ring, and the Fellowship sets out from Rivendell.',
     volumes: ['The Fellowship of the Ring', 'The Two Towers', 'The Return of the King'],
@@ -360,7 +361,7 @@ const selections: Selection[] = [
       title: 'The Great Gatsby',
       author: 'F. Scott Fitzgerald',
       year: 1925,
-      cover: 10590366,
+      cover: 13028546,
       work: 'OL468431W',
       blurb:
         'Nick Carraway rents a house next to Jay Gatsby and watches a summer of parties, old money, and a love that will not stay in the past.',

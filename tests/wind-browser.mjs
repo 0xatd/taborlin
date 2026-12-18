@@ -273,6 +273,49 @@ try {
     assert.equal(await disable.getAttribute('aria-pressed'), 'true');
     await page.close();
   });
+
+  await test('wind explorer respects Back and direct links without overriding the background', async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 } });
+    page.setDefaultTimeout(8000);
+    await mockMap(page);
+    await page.goto(base + '/?wind=0#work');
+    const open = page.getByRole('button', { name: 'Wind map', exact: true });
+    await open.click();
+    await page.locator('.wind-reading').waitFor();
+    assert.equal(new URL(page.url()).search, '?wind=map');
+    await page.goBack();
+    await page.locator('.wind-view').waitFor({ state: 'detached' });
+    assert.equal(page.url(), base + '/?wind=0#work');
+    await page.goForward();
+    await page.getByRole('dialog', { name: 'Wind map' }).waitFor();
+    await page.getByRole('button', { name: 'Close wind map' }).click();
+    await page.locator('.wind-view').waitFor({ state: 'detached' });
+    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode-v2', 'false'));
+    await page.goto(base + '/?wind=map');
+    await page.locator('.wind-reading').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.wind-view').waitFor({ state: 'detached' });
+    assert.equal(page.url(), base + '/');
+    await page.close();
+  });
+
+  await test('homepage copy and wind controls fit on narrow phones', async () => {
+    const page = await browser.newPage({ reducedMotion: 'reduce' });
+    await page.goto(base + '/');
+    assert.doesNotMatch(await page.locator('main').innerText(), /\bwe\b/i);
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 360, 390, 640, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 780 });
+      const fits = await page.evaluate(() => {
+        const nav = document.querySelector('.site-nav');
+        const controls = document.querySelector('.wind-actions').getBoundingClientRect();
+        return nav.scrollWidth <= nav.clientWidth && controls.right <= innerWidth &&
+          controls.bottom < document.querySelector('h1').getBoundingClientRect().top;
+      });
+      assert.ok(fits, 'header at ' + width);
+    }
+    await page.close();
+  });
 } finally {
   await browser.close();
 }

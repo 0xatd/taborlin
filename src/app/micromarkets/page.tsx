@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
@@ -106,7 +107,10 @@ function Navbar() {
 function Hero() {
   return (
     <section className="min-h-[88vh] pt-24 pb-12 flex items-end relative overflow-hidden">
-      <img
+      <Image
+        fill
+        unoptimized
+        preload
         src="https://images.unsplash.com/photo-1742797358908-73dfae70a7a1?auto=format&fit=crop&w=1800&q=85"
         alt="A modern smart vending machine installed in an indoor property hallway"
         className="absolute inset-0 h-full w-full object-cover"
