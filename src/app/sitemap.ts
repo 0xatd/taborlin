@@ -4,6 +4,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = 'https://taborlin.co';
 
   return [
+    { url: `${baseUrl}/bookshelf`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${baseUrl}/soshi`, changeFrequency: 'monthly', priority: 0.7 },
     {
       url: baseUrl,

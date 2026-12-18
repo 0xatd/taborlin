@@ -36,3 +36,16 @@ After building and starting the site on port 3187, run the regression suite with
 `CHROME_PATH=/usr/bin/chromium node --test tests/wind-browser.mjs`. The map tests
 use local fixtures for Mapbox and NOAA. The two API routes require outbound internet
 access for live data.
+
+## Bookshelf
+
+The homepage footer links to the read-only shelf at `/bookshelf`. Each volume
+has a shareable fragment such as `/bookshelf#the-hobbit`. Edit the public
+selections and reading guides in `src/app/bookshelf/series.ts`. Use `display`
+to show just the first few books from a longer guide. The arrangements live
+in `shelves.ts` and `Bookcase.tsx`. Keep personal exports and notes outside
+this repository. The only browser setting saved here is the neon preference.
+
+Run both browser suites against the built site on port 3187 with
+`CHROME_PATH=/usr/bin/chromium node --test tests/*.mjs`. The bookshelf tests
+block external images to exercise the illustrated fallback covers.
