@@ -335,6 +335,78 @@ const selections: Selection[] = [
     volumes: ['Blood Song', 'Tower Lord', 'Queen of Fire'],
     jackets: [8954285, 8908672],
   },
+  {
+    book: {
+      title: 'The Fellowship of the Ring',
+      author: 'J.R.R. Tolkien',
+      year: 1954,
+      cover: 14627060,
+      work: 'OL27513W',
+    },
+    series: 'The Lord of the Rings',
+    aliases: 'Middle-earth Tolkien Frodo',
+    description:
+      'Frodo Baggins leaves the Shire with the One Ring, and the Fellowship sets out from Rivendell.',
+    volumes: ['The Fellowship of the Ring', 'The Two Towers', 'The Return of the King'],
+    jackets: [14627564, 14627062],
+    reminders: [
+      'Frodo leaves the Shire with the One Ring, and the Fellowship is formed at Rivendell.',
+      'The Fellowship is scattered. Frodo and Sam continue toward Mordor while the others ride to Rohan.',
+      'Gondor is besieged, and the last journey of the Ring reaches Mount Doom.',
+    ],
+  },
+  {
+    book: {
+      title: 'The Great Gatsby',
+      author: 'F. Scott Fitzgerald',
+      year: 1925,
+      cover: 10590366,
+      work: 'OL468431W',
+      blurb:
+        'Nick Carraway rents a house next to Jay Gatsby and watches a summer of parties, old money, and a love that will not stay in the past.',
+    },
+    aliases: 'West Egg Fitzgerald',
+  },
+  {
+    book: {
+      title: 'Space Wolf',
+      author: 'William King',
+      year: 1999,
+      cover: 894528,
+      work: 'OL2876174W',
+    },
+    series: 'Space Wolf',
+    aliases: 'Warhammer 40k Ragnar Fenris',
+    description:
+      'Ragnar of the Thunderfist tribe is chosen on Fenris to join the Space Wolves.',
+    volumes: ['Space Wolf', 'Ragnar’s Claw', 'Grey Hunter', 'Wolfblade'],
+    jackets: [476044, 477114, 894527],
+    reminders: [
+      'A young Fenrisian warrior is chosen to face the trials of the Space Wolves and become a Blood Claw.',
+      'Ragnar’s pack leaves Fenris on a mission to recover a relic of the Chapter.',
+      'As a Grey Hunter, Ragnar is drawn into a battle tied to the Chapter’s oldest enemies.',
+      'Ragnar is sent to Terra to serve as a Wolfblade, bodyguard to a Navigator house.',
+    ],
+  },
+  {
+    book: {
+      title: 'Grey Knights',
+      author: 'Ben Counter',
+      year: 2004,
+      cover: 894562,
+      work: 'OL8454540W',
+    },
+    series: 'Grey Knights',
+    aliases: 'Warhammer 40k Alaric',
+    description: 'Justicar Alaric and his Grey Knights squad are sent after a trail that leads into Chaos.',
+    volumes: ['Grey Knights', 'Dark Adeptus', 'Hammer of Daemons'],
+    jackets: [894681, 2029144],
+    reminders: [
+      'Justicar Alaric leads a Grey Knights squad into an investigation that turns toward Chaos.',
+      'The Grey Knights reach a forge world that has been cut off from the Imperium and changed.',
+      'Alaric is taken to a daemon world and has to fight his way through its arenas.',
+    ],
+  },
 ];
 
 export const groups = selections.map((selection) => {

@@ -21,6 +21,8 @@ type Company = {
   fallback?: string;
   /** Optional text shown beside a mark when the icon alone is too ambiguous. */
   wordmark?: string;
+  /** Extra classes on the logo image, after `.logo-item`. */
+  itemClassName?: string;
   /**
    * Tailwind classes layered on top of .logo-text for the text fallback
    * (used for brand-specific type treatments).
@@ -29,26 +31,19 @@ type Company = {
 };
 
 /**
- * Curated commercial experience list. Order here = visual order in
- * the scrolling strip. Text-fallback entries are deliberately interleaved
- * with image entries so they don't read as one run-on paragraph of wordmarks.
- *
- * Logos live in public/logos/. The .logo-item CSS in globals.css
- * re-colors any source to muted off-white automatically, so source
- * color does not matter (as long as the background is transparent).
+ * Previous companies, in visual order. Logos live in public/logos/.
+ * The .logo-item CSS in globals.css re-colors any source to the same
+ * muted off-white, so source color does not matter when the background
+ * is transparent. Esri is slightly taller so the horizontal lockup
+ * matches the cap height of the other marks.
  */
 const companies: Company[] = [
-  { name: 'Esri', logo: '/logos/esri.svg', wordmark: 'Esri' },
-  { name: 'Orpheus AI', textClassName: 'font-semibold tracking-[0.04em]' },
+  { name: 'Esri', logo: '/logos/esri.svg', itemClassName: 'logo-item-esri' },
   { name: 'DTN', logo: '/logos/dtn.svg' },
-  { name: 'Enline Energy', logo: '/logos/enline.svg' },
-  { name: 'Enterprise Holdings', logo: '/logos/enterpriseholdings.svg' },
-  { name: 'Milsoft Utility Solutions', textClassName: 'font-bold tracking-[0.05em]' },
-  { name: 'Grubhub', logo: '/logos/grubhub.svg' },
   { name: 'WeatherXM', logo: '/logos/weatherxm.png' },
-  { name: 'Everbridge', logo: '/logos/everbridge.svg' },
-  { name: 'American International Group', logo: '/logos/aig.svg' },
-  { name: 'Trueo', fallback: 'TRUEO', textClassName: 'font-bold tracking-[0.12em]' },
+  { name: 'Spireon', logo: '/logos/spireon.png' },
+  { name: 'Enterprise Holdings', logo: '/logos/enterprise.svg' },
+  { name: 'XYO Network', logo: '/logos/xyo.svg' },
 ];
 
 function LogoItem({ company }: { company: Company }) {
@@ -84,7 +79,9 @@ function LogoItem({ company }: { company: Company }) {
         loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
-        className={company.wordmark ? 'logo-item logo-item-with-wordmark' : 'logo-item'}
+        className={['logo-item', company.wordmark && 'logo-item-with-wordmark', company.itemClassName]
+          .filter(Boolean)
+          .join(' ')}
       />
       {company.wordmark ? (
         <span className={`logo-text select-none ${company.textClassName ?? ''}`}>
@@ -100,7 +97,7 @@ export default function LogoStrip() {
     <section className="pb-20 sm:pb-24">
       <div className="max-w-4xl mx-auto px-6 mb-8 text-center">
         <p className="text-xs text-[#a1a1aa]/40 uppercase tracking-widest">
-          Commercial background across
+          Previously at
         </p>
       </div>
       {/*
@@ -108,11 +105,23 @@ export default function LogoStrip() {
         overflow:hidden on all axes, so vertical tooltips above the
         strip are not clipped. The horizontal mask gradient still
         fades the marquee into the page edges.
+
+        Each copy is its own row with an end gap equal to the item gap,
+        so translating the track by exactly half its width lands on the
+        same seam and the six-item loop does not jump.
       */}
       <div className="marquee-mask">
-        <div className="marquee-track flex items-center gap-12 sm:gap-16 w-max">
-          {[...companies, ...companies].map((co, i) => (
-            <LogoItem key={`${co.name}-${i}`} company={co} />
+        <div className="marquee-track flex w-max">
+          {[0, 1].map((copy) => (
+            <div
+              key={copy}
+              className="flex items-center gap-12 sm:gap-16 pr-12 sm:pr-16"
+              aria-hidden={copy === 1 ? true : undefined}
+            >
+              {companies.map((co) => (
+                <LogoItem key={`${co.name}-${copy}`} company={co} />
+              ))}
+            </div>
           ))}
         </div>
       </div>

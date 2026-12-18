@@ -150,8 +150,25 @@ function Spine({ book, open, flat, print }: { book: Book; open: PickBook; flat?:
 }
 
 export function Bookcase({ open }: { open: PickBook }) {
-  const { westeros, knight, journeys, harry, rising, winds, wheel, classics, jungle, carl, law, raven } =
-    shelf;
+  const {
+    westeros,
+    knight,
+    journeys,
+    harry,
+    rising,
+    winds,
+    hobbit,
+    rings,
+    wheel,
+    classics,
+    gatsby,
+    jungle,
+    carl,
+    law,
+    raven,
+    wolves,
+    knights,
+  } = shelf;
   const cabinet = useRef<HTMLElement>(null);
   const [compactShelf, setCompactShelf] = useState(false);
   useEffect(() => {
@@ -217,17 +234,18 @@ export function Bookcase({ open }: { open: PickBook }) {
           {pile(westeros.slice(1), 2)}
           {face(knight)}
         </div>
-        <div className="book-row legends" role="group" aria-label="Dune, Ender’s Game and The Hobbit">
-          {journeys.map(face)}
+        <div className="book-row legends" role="group" aria-label="The Name of the Wind">
+          {face(winds[0])}
+          {pile(winds.slice(1), 7, true)}
         </div>
         <div className="book-row row-2 red-rising" role="group" aria-label="Red Rising">
           {art(rising.slice(0, -1), 1)}
           {face(rising.at(-1)!)}
         </div>
         {compactShelf && <div className="phone-wizard additional">{wizardShelf}</div>}
-        <div className="book-row row-3" role="group" aria-label="The Kingkiller Chronicle">
-          {face(winds[0])}
-          {pile(winds.slice(1), 7, true)}
+        <div className="book-row row-3" role="group" aria-label="The Hobbit and The Lord of the Rings">
+          {face(hobbit)}
+          {pile(rings)}
         </div>
       </section>
       <section className="additional" aria-label="Bookshelves">
@@ -243,8 +261,13 @@ export function Bookcase({ open }: { open: PickBook }) {
           <Plate>The Wheel of Time · 8–14</Plate>
         </div>
         {!compactShelf && wizardShelf}
+        <div className="ledge journeys" role="group" aria-label="Dune and Ender’s Game">
+          {journeys.map(face)}
+          <Plate>Dune · Ender’s Game</Plate>
+        </div>
         <div className="ledge classic-set" role="group" aria-label="Classics and legends">
           {classics.map(face)}
+          {face(gatsby)}
           <Plate>Classics &amp; legends</Plate>
         </div>
         <div className="ledge crawler" role="group" aria-label="Dungeon Crawler Carl">
@@ -265,6 +288,14 @@ export function Bookcase({ open }: { open: PickBook }) {
         <div className="ledge" role="group" aria-label="Anthony Ryan">
           {raven.map(face)}
           <Plate>Anthony Ryan · Raven’s Shadow</Plate>
+        </div>
+        <div className="ledge" role="group" aria-label="Space Wolf">
+          {wolves.map(face)}
+          <Plate>William King · Space Wolf</Plate>
+        </div>
+        <div className="ledge" role="group" aria-label="Grey Knights">
+          {knights.map(face)}
+          <Plate>Ben Counter · Grey Knights</Plate>
         </div>
       </section>
     </>

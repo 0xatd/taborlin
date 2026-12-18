@@ -178,6 +178,83 @@ try {
     });
     await page.close();
   });
+
+  async function mockMap(page) {
+    await page.route('**/api/wind/field*', (route) => {
+      const hour = Number(new URL(route.request().url()).searchParams.get('hour'));
+      return route.fulfill(fixture(hour));
+    });
+    await page.route('**/api/mapbox-token', (route) =>
+      route.fulfill({ json: { token: 'pk.test', styleUrl: `${base}/test-map-style` } }),
+    );
+    await page.route('**/test-map-style', (route) =>
+      route.fulfill({
+        json: {
+          version: 8,
+          sources: {},
+          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#07101a' } }],
+        },
+      }),
+    );
+  }
+
+  await test('ambient wind starts on, stays scrollable, and remembers the toggle', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await mockMap(page);
+    await page.goto(`${base}/`);
+    const toggle = page.getByRole('button', { name: 'Disable wind background' });
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await toggle.getAttribute('title'), 'Disable wind background');
+    assert.equal(await page.locator('[role=dialog]').count(), 0);
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden');
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 600);
+    await page.waitForFunction(() => scrollY > 0);
+    await toggle.click();
+    const enable = page.getByRole('button', { name: 'Enable wind background' });
+    await enable.waitFor();
+    assert.equal(await enable.getAttribute('aria-pressed'), 'false');
+    assert.equal(await enable.getAttribute('title'), 'Enable wind background');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode')), 'false');
+    await page.locator('.wind-mapbox').waitFor({ state: 'detached' });
+    await page.reload();
+    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
+    assert.equal(await page.locator('.wind-view').count(), 0);
+    await enable.click();
+    assert.equal(
+      await page.getByRole('button', { name: 'Disable wind background' }).getAttribute('aria-pressed'),
+      'true',
+    );
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode')), 'true');
+    await page.locator('.wind-mapbox').waitFor();
+    assert.equal(await page.locator('[role=dialog]').count(), 0);
+    const halves = await page
+      .locator('.marquee-track > div')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
+    assert.equal(halves.length, 2);
+    assert.ok(Math.abs(halves[0] - halves[1]) < 1, 'logo loop halves must match');
+    await page.close();
+  });
+
+  await test('reduced motion defaults the ambient wind off without blocking an explicit choice', async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 700 },
+      reducedMotion: 'reduce',
+    });
+    await mockMap(page);
+    await page.goto(`${base}/`);
+    const enable = page.getByRole('button', { name: 'Enable wind background' });
+    await enable.waitFor();
+    assert.equal(await enable.getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.locator('.wind-view').count(), 0);
+    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode', 'true'));
+    await page.reload();
+    const disable = page.getByRole('button', { name: 'Disable wind background' });
+    await disable.waitFor();
+    assert.equal(await disable.getAttribute('aria-pressed'), 'true');
+    await page.close();
+  });
 } finally {
   await browser.close();
 }
@@ -277,8 +354,23 @@ await test('GFS sampling wraps longitudes and converts northward winds to screen
 await test('homepage keeps projects reachable and ORPG unlisted', async () => {
   const homepage = await (await fetch(base)).text();
   assert.ok(homepage.includes('https://cheaptokens.ai'));
-  assert.ok(homepage.includes('https://github.com/0xatd/0xatd/blob/main/projects/champion.md'));
-  assert.ok(homepage.includes('href="/soshi"'));
+  assert.ok(homepage.includes('https://accuweather.taborlin.co'));
+  assert.ok(homepage.includes('https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md'));
+  assert.ok(homepage.includes('Weather Map Demo'));
+  assert.ok(homepage.includes('Sunset Projects'));
+  assert.doesNotMatch(homepage, /projects\/champion\.md|href="\/soshi"/);
+  assert.match(homepage, /Previously at/);
+  assert.doesNotMatch(homepage, /Commercial background across/);
+  for (const name of ['Esri', 'DTN', 'WeatherXM', 'Spireon', 'Enterprise Holdings', 'XYO Network']) {
+    assert.ok(homepage.includes(name), name);
+  }
+  assert.ok(homepage.includes('/logos/enterprise.svg'));
+  assert.ok(homepage.includes('/logos/spireon.png'));
+  assert.doesNotMatch(homepage, /logo-item-with-wordmark|\/logos\/spireon\.svg|\/logos\/enterpriseholdings\.svg/);
+  assert.doesNotMatch(
+    homepage,
+    /Orpheus AI|Enline Energy|Milsoft|Grubhub|Everbridge|American International Group|Trueo|Motic/,
+  );
   assert.doesNotMatch(homepage, /(?:soshi|champion)\.taborlin\.co|href="\/orpg"/);
   assert.equal((await fetch(base + '/soshi')).status, 200);
   const game = await (await fetch(base + '/orpg')).text();

@@ -1178,7 +1178,7 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
       ) : (
         <div className="wind-shade" />
       )}
-      {status && (
+      {status && (expanded || failed) && (
         <div role="status" className="wind-status wind-panel">
           {status}
           {failed && (
@@ -1203,6 +1203,14 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
   );
 }
 
+/** URL and a saved toggle win. Otherwise the ambient background starts on. */
+function ambientWindEnabled(requested: string | null, saved: string | null, reduceMotion: boolean) {
+  if (requested) return ['1', 'true', 'map'].includes(requested);
+  if (saved === 'true') return true;
+  if (saved === 'false') return false;
+  return !reduceMotion;
+}
+
 export default function WindMode() {
   const [enabled, setEnabled] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -1213,11 +1221,14 @@ export default function WindMode() {
     const timer = window.setTimeout(() => {
       if (touched.current) return;
       const requested = new URLSearchParams(window.location.search).get('wind');
-      let saved = false;
+      let saved: string | null = null;
       try {
-        saved = localStorage.getItem('taborlin-wind-mode') === 'true';
+        saved = localStorage.getItem('taborlin-wind-mode');
       } catch {}
-      setEnabled(requested ? ['1', 'true', 'map'].includes(requested) : saved);
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setEnabled(ambientWindEnabled(requested, saved, reduceMotion));
+      // Only an explicit ?wind=map opens the interactive map. The ambient
+      // background never traps scrolling.
       setExpanded(requested === 'map');
     }, 0);
     return () => window.clearTimeout(timer);
