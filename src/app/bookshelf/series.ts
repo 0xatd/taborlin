@@ -1,3 +1,4 @@
+import { fiction } from './fiction';
 import type { Book } from './library';
 
 type Selection = {
@@ -10,7 +11,7 @@ type Selection = {
   guide?: string;
   description?: string;
   aliases?: string;
-  display?: number;
+  display?: number | number[];
 };
 
 // A reading guide can include more volumes than the display.
@@ -150,23 +151,18 @@ const selections: Selection[] = [
     },
   },
   {
-    series: 'Dune',
-    display: 1,
     aliases: 'Arrakis',
-    jackets: [15209755, 6976407, 6711531, 284530, 284478],
-    reminders: [
-      'House Atreides takes control of Arrakis, a desert planet where water is precious and spice makes interstellar travel possible.',
-    ],
-    guide: 'https://www.penguinrandomhouse.com/series/AU8/dune/',
-    volumes: [
-      'Dune',
-      'Dune Messiah',
-      'Children of Dune',
-      'God Emperor of Dune',
-      'Heretics of Dune',
-      'Chapterhouse: Dune',
-    ],
-    book: { title: 'Dune', author: 'Frank Herbert', year: 1965, cover: 15110282, work: 'OL893414W' },
+    book: {
+      title: 'Dune',
+      author: 'Frank Herbert',
+      year: 1965,
+      cover: 15110282,
+      work: 'OL893414W',
+      series: 'Dune',
+      position: 1,
+      blurb:
+        'House Atreides takes control of Arrakis, a desert planet where water is precious and spice makes interstellar travel possible.',
+    },
   },
   {
     book: {
@@ -284,8 +280,8 @@ const selections: Selection[] = [
       'A Memory of Light',
     ],
     jackets: [
-      603289, 603239, 603240, 603821, 603241, 14597377, 603820, 604301, 604208, 604346,
-      15240017, 15240595, 14658327,
+      603289, 603239, 603240, 603821, 603241, 14597377, 603820, 604301, 604208, 604346, 15240017, 15240595,
+      14658327,
     ],
   },
   {
@@ -310,7 +306,7 @@ const selections: Selection[] = [
     book: { title: 'The Blade Itself', author: 'Joe Abercrombie', cover: 14543422 },
     series: 'The First Law',
     aliases: 'Logen Ninefingers Glokta',
-    display: 3,
+    display: [1, 2, 3, 4, 7, 10],
     description:
       'A northern warrior, an inquisitor and a vain young swordsman get caught in a struggle for power in the Union.',
     volumes: [
@@ -338,38 +334,6 @@ const selections: Selection[] = [
   },
   {
     book: {
-      title: 'The Fellowship of the Ring',
-      author: 'J.R.R. Tolkien',
-      year: 1954,
-      cover: 14627060,
-      work: 'OL27513W',
-    },
-    series: 'The Lord of the Rings',
-    aliases: 'Middle-earth Tolkien Frodo LOTR',
-    description:
-      'Frodo Baggins leaves the Shire with the One Ring, and the Fellowship sets out from Rivendell.',
-    volumes: ['The Fellowship of the Ring', 'The Two Towers', 'The Return of the King'],
-    jackets: [14627564, 14627062],
-    reminders: [
-      'Frodo leaves the Shire with the One Ring, and the Fellowship is formed at Rivendell.',
-      'The Fellowship is scattered. Frodo and Sam continue toward Mordor while the others ride to Rohan.',
-      'Gondor is besieged, and the last journey of the Ring reaches Mount Doom.',
-    ],
-  },
-  {
-    book: {
-      title: 'The Great Gatsby',
-      author: 'F. Scott Fitzgerald',
-      year: 1925,
-      cover: 13028546,
-      work: 'OL468431W',
-      blurb:
-        'Nick Carraway rents a house next to Jay Gatsby and watches a summer of parties, old money, and a love that will not stay in the past.',
-    },
-    aliases: 'West Egg Fitzgerald',
-  },
-  {
-    book: {
       title: 'Space Wolf',
       author: 'William King',
       year: 1999,
@@ -377,9 +341,8 @@ const selections: Selection[] = [
       work: 'OL2876174W',
     },
     series: 'Space Wolf',
-    aliases: 'Warhammer 40k Ragnar Fenris',
-    description:
-      'Ragnar of the Thunderfist tribe is chosen on Fenris to join the Space Wolves.',
+    aliases: 'Warhammer 40k 40000 Ragnar Fenris',
+    description: 'Ragnar of the Thunderfist tribe is chosen on Fenris to join the Space Wolves.',
     volumes: ['Space Wolf', 'Ragnar’s Claw', 'Grey Hunter', 'Wolfblade'],
     jackets: [476044, 477114, 894527],
     reminders: [
@@ -398,7 +361,7 @@ const selections: Selection[] = [
       work: 'OL8454540W',
     },
     series: 'Grey Knights',
-    aliases: 'Warhammer 40k Alaric',
+    aliases: 'Warhammer 40k 40000 Alaric',
     description: 'Justicar Alaric and his Grey Knights squad are sent after a trail that leads into Chaos.',
     volumes: ['Grey Knights', 'Dark Adeptus', 'Hammer of Daemons'],
     jackets: [894681, 2029144],
@@ -410,7 +373,16 @@ const selections: Selection[] = [
   },
 ];
 
-export const groups = selections.map((selection) => {
+type Group = {
+  name: string;
+  aliases?: string;
+  guide?: string;
+  description?: string;
+  ordered: Book[];
+  books: Book[];
+};
+
+const guides = selections.map((selection) => {
   const { book, series, volumes, reminders, jackets, display, aliases, description, guide } = selection;
   const ordered: Book[] = volumes?.map((title, i) => {
     const image = jackets?.[i - 1];
@@ -432,10 +404,33 @@ export const groups = selections.map((selection) => {
     guide,
     ordered,
     description,
-    books: ordered.slice(0, display),
+    books: Array.isArray(display)
+      ? ordered.filter((book) => display.includes(book.position!))
+      : ordered.slice(0, display),
   };
 });
 
+const aliases: Partial<Record<keyof typeof fiction, string>> = {
+  lion: 'Warhammer 40k 40000 Dark Angels',
+  slayer: 'Warhammer Age of Sigmar Gotrek',
+  fire: 'Westeros Targaryen Fire and Blood',
+  lattes: 'Legends and Lattes',
+  locke: 'Gentleman Bastards',
+  stormlight: 'Cosmere Roshar Way of Kings',
+  mistborn: 'Cosmere Scadrial Mistborn trilogy Era 1',
+  reckoners: 'Steelheart Reckoners Newcago',
+  bloodsworn: 'Bloodsworn',
+};
+export const groups: Group[] = [
+  ...guides,
+  ...Object.entries(fiction).map(([key, books]) => ({
+    name: ('series' in books[0] && books[0].series) || books[0].title,
+    aliases: aliases[key as keyof typeof fiction],
+    ordered: books,
+    books,
+  })),
+];
+export const shelfBooks = groups.flatMap((g) => g.books);
 export const allBooks = groups.flatMap((g) => g.ordered);
 export function groupFor(book: Book) {
   return groups.find((g) => g.ordered.includes(book))!;

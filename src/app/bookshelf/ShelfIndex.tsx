@@ -1,28 +1,42 @@
 import { Icon } from './Artwork';
-import { groups } from './series';
+import { groups, shelfBooks } from './series';
 import { bookKey, type Book } from './library';
 
 // Match initials, curly quotes, accents and hyphens the same way people type them.
 const clean = (value: string) =>
-  value.normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
+  value
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 
 function results(query: string) {
   const text = clean(query);
   const words = query.split(/\s+/).map(clean).filter(Boolean);
-  const rows = groups.flatMap(({ name, ordered, aliases }) => {
+  const rows = groups.flatMap(({ name, ordered, aliases, books }) => {
     const first = ordered[0];
     if (!text) {
-      return [{ title: name, author: first.author, book: first }];
+      return [
+        {
+          title: name,
+          author: first.author + (books.length > 1 ? ' · ' + books.length + ' books' : ''),
+          book: first,
+        },
+      ];
     }
-    const group = clean([name, aliases].join(' '));
+    const group = clean(name);
+    const tags = clean(aliases || '');
     return ordered
       .filter((b) => {
-        const fields = [clean(b.title), clean(b.author), group];
+        const fields = [clean(b.title), clean(b.author), group, tags];
+        // Avoid stitching titles out of unrelated aliases, e.g. Two Rivers and Towers of Midnight.
+        if (words.length > 1 && words[0] === 'the') return fields.some((field) => field.includes(text));
         return words.every((word) => fields.some((field) => field.includes(word)));
       })
       .map((b) => ({
         title: b.title,
-        author: b.position ? name + ' · ' + b.position + ' · ' + b.author : b.author,
+        author: b.position
+          ? name + ' · ' + b.position + ' · ' + b.author + (!books.includes(b) ? ' · Guide only' : '')
+          : b.author,
         book: b,
       }));
   });
@@ -36,6 +50,7 @@ export function ShelfIndex({ open, query, setQuery }: Props) {
   return (
     <div className="shelf-index">
       <h2 id="bs-heading">Find a book</h2>
+      <p className="index-total">{shelfBooks.length} books on the shelf</p>
       <label>
         <Icon name="find" size={20} />
         <input

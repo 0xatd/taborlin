@@ -43,6 +43,49 @@ const rising = [
 
 export function edition(book: Book) {
   const index = (book.position || 0) - 1;
+  if (book.work === 'OL37831138W') {
+    return {
+      url: 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781804073568/the-lion-son-of-the-forest-9781804073568_hr.jpg',
+      name: 'Black Library · The Lion',
+      source:
+        'https://www.simonandschuster.com/books/The-Lion-Son-of-the-Forest/Mike-Brooks/Warhammer-40-000/9781804073568',
+    };
+  }
+  if (book.work === 'OL8479867W') {
+    return {
+      url: 'https://store.gollancz.co.uk/cdn/shop/products/9781399614948-original.jpg?v=1724156950&width=600',
+      name: 'Gollancz · Collector’s edition',
+      source: 'https://store.gollancz.co.uk/products/the-name-of-the-wind',
+    };
+  }
+  if (book.series === 'The Wheel of Time' && [0, 1, 13].includes(index)) {
+    const isbn = index === 0 ? '9780312850098' : index === 1 ? '9780312851408' : '9780765325952';
+    return {
+      url: 'https://mpd-biblio-covers.imgix.net/' + isbn + '.jpg?w=600',
+      name: 'Tor Books · Hardcover',
+      source:
+        'https://us.macmillan.com/books/' + isbn + '/' + book.title.replaceAll(' ', '').toLowerCase() + '/',
+    };
+  }
+  if (book.author === 'Brandon Sanderson' && book.isbn) {
+    if (book.series === 'The Reckoners') {
+      return {
+        url: 'https://images.randomhouse.com/cover/700jpg/' + book.isbn,
+        name: 'Penguin Random House',
+        source: 'https://www.penguinrandomhouse.com/series/RE1/the-reckoners/',
+      };
+    }
+    if (book.series === 'The Stormlight Archive' || book.series === 'Mistborn · Era One') {
+      const stormlight = book.series === 'The Stormlight Archive';
+      return {
+        url: 'https://mpd-biblio-covers.imgix.net/' + book.isbn + '.jpg?w=600',
+        name: stormlight ? 'Tor Books · Stormlight' : 'Tor Books · Mistborn',
+        source: stormlight
+          ? 'https://www.brandonsanderson.com/pages/the-stormlight-archive-series'
+          : 'https://www.brandonsanderson.com/pages/the-mistborn-saga-the-original-trilogy',
+      };
+    }
+  }
   if (index < 0) return;
   if (book.series === 'Harry Potter' && potter[index]) {
     const house = houses[index % houses.length];
@@ -77,7 +120,6 @@ const illustrated: Record<string, number> = {
   OL257943W: 15128814, // A Game of Thrones
   OL893414W: 15286125, // Dune
   OL1418251W: 14400072, // Tarzan of the Apes
-  OL8479867W: 6698942, // The Name of the Wind
 };
 
 export function illustratedCover(book: Book) {

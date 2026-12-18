@@ -157,6 +157,7 @@ function Tube({ index, still }: { index: number; still: boolean }) {
   const outline = useRef<SVGPathElement>(null);
   const detail = useRef<SVGPathElement>(null);
   const previous = useRef(index);
+  const [initial] = useState(index);
 
   useEffect(() => {
     const path = outline.current!;
@@ -202,8 +203,8 @@ function Tube({ index, still }: { index: number; still: boolean }) {
     <svg viewBox="0 0 180 126" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <defs>
         <g id={id}>
-          <path ref={outline} d={signs[0].line} />
-          <path ref={detail} d={signs[0].detail} />
+          <path ref={outline} d={signs[initial].line} />
+          <path ref={detail} d={signs[initial].detail} />
         </g>
       </defs>
       <use href={'#' + id} className="halo" stroke="currentColor" strokeWidth="10" />
@@ -214,8 +215,20 @@ function Tube({ index, still }: { index: number; still: boolean }) {
   );
 }
 
-export function Sign() {
-  const [index, setIndex] = useState(0);
+export const lamps = {
+  west: 'House Stark · Direwolf',
+  wheel: 'The Wheel of Time · The Great Serpent',
+  warhammer: 'King Arthur · The sword in the stone',
+  discworld: 'The open book',
+};
+
+export function Sign({ place }: { place: keyof typeof lamps }) {
+  const [index, setIndex] = useState(() =>
+    Math.max(
+      0,
+      signs.findIndex((s) => s.name === lamps[place]),
+    ),
+  );
   const [motion, setMotion] = useState(false);
   const [picking, setPicking] = useState(false);
   const [world, setWorld] = useState('');
@@ -223,7 +236,7 @@ export function Sign() {
   const [visible, setVisible] = useState(true);
   const stage = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const preference = 'taborlin.bookshelf.neon.v1';
+  const preference = 'taborlin.bookshelf.neon.v1' + (place === 'west' ? '' : '.' + place);
   useEffect(() => {
     const restore = requestAnimationFrame(() => {
       try {
@@ -253,7 +266,7 @@ export function Sign() {
       observer.disconnect();
       query.removeEventListener('change', update);
     };
-  }, []);
+  }, [preference]);
   const pin = paused ? signs[index].name : undefined;
   useEffect(() => {
     if (!ready) return;
@@ -262,7 +275,7 @@ export function Sign() {
     } catch {
       /* Private browsing. */
     }
-  }, [ready, world, pin]);
+  }, [ready, world, pin, preference]);
 
   const next = useCallback(() => {
     setIndex((i) => {

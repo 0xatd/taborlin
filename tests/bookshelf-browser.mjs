@@ -31,6 +31,10 @@ test('the homepage links to the public shelf and individual books can be shared'
   const page = await visit(t, '/');
   const link = page.locator('footer').getByRole('link', { name: /My bookshelf/ });
   assert.equal(await link.getAttribute('href'), '/bookshelf');
+  assert.match(await link.innerText(), /143 books/);
+  await link.scrollIntoViewIfNeeded();
+  await link.locator('img').evaluate((image) => image.decode());
+  assert.equal(await link.locator('img').evaluate((image) => image.naturalWidth), 1380);
   await link.click();
   await page.locator('.cabinet').waitFor();
   assert.deepEqual(await titles(page.locator('.legends button')), [
@@ -39,18 +43,16 @@ test('the homepage links to the public shelf and individual books can be shared'
     'The Slow Regard of Silent Things',
     'The Narrow Road Between Desires',
   ]);
-  assert.deepEqual(await titles(page.locator('.row-3 button')), [
+  assert.deepEqual(await titles(page.locator('.journeys button')), [
     'The Hobbit',
-    'The Fellowship of the Ring',
-    'The Two Towers',
-    'The Return of the King',
+    'Dune',
+    'Ender’s Game',
+    'Snow Crash',
   ]);
-  assert.deepEqual(await titles(page.locator('.journeys button')), ['Dune', 'Ender’s Game']);
   assert.deepEqual(await titles(page.locator('.classic-set button')), [
     'The Count of Monte Cristo',
     'King Arthur and His Knights of the Round Table',
     'Mythology: Timeless Tales of Gods and Heroes',
-    'The Great Gatsby',
   ]);
   await button(page, 'Open The Hobbit').click();
   await page.getByRole('dialog', { name: 'The Hobbit' }).waitFor();
@@ -71,14 +73,19 @@ test('the guide distinguishes displayed volumes from their sequels and links to 
   await page.locator('.cabinet').waitFor();
   assert.equal(await button(page, 'Open Dune Messiah').count(), 0);
   await button(page, 'Open Dune').click();
+  await page.getByRole('dialog', { name: 'Dune', exact: true }).waitFor();
+  assert.equal(await page.locator('.face-out-row').count(), 0);
+  await button(page, 'Close').click();
+  await button(page, 'Open Ender’s Game').click();
   const row = page.locator('.face-out-row');
   await row.waitFor();
-  assert.equal(await row.locator('button').count(), 6);
-  await button(page, '2. Dune Messiah').click();
-  await page.getByRole('dialog', { name: 'Dune Messiah' }).waitFor();
-  assert.equal(await row.locator('[aria-current]').getAttribute('title'), 'Dune Messiah');
+  assert.equal(await row.locator('button').count(), 4);
+  await button(page, '2. Speaker for the Dead').click();
+  await page.getByRole('dialog', { name: 'Speaker for the Dead' }).waitFor();
+  assert.equal(await button(page, 'Show on shelf').count(), 0);
+  assert.equal(await row.locator('[aria-current]').getAttribute('title'), 'Speaker for the Dead');
   await page.locator('.bs-neighbors button').first().click();
-  await page.getByRole('dialog', { name: 'Dune', exact: true }).waitFor();
+  await page.getByRole('dialog', { name: 'Ender’s Game', exact: true }).waitFor();
   await button(page, 'Close').click();
   await button(page, 'Open A Game of Thrones').click();
   await page.locator('.related-title').click();
@@ -93,9 +100,12 @@ test('the guide distinguishes displayed volumes from their sequels and links to 
   const search = page.getByRole('searchbox');
   await search.fill('Dunk');
   assert.equal(await page.locator('.index-rows strong').innerText(), 'A Knight of the Seven Kingdoms');
-  await search.fill('Dune Messiah');
+  await search.fill('Dune');
+  assert.deepEqual(await page.locator('.index-rows strong').allTextContents(), ['Dune']);
+  await search.fill('Speaker for the Dead');
+  assert.match(await page.locator('.index-rows').innerText(), /Guide only/);
   await search.press('Enter');
-  await page.getByRole('dialog', { name: 'Dune Messiah' }).waitFor();
+  await page.getByRole('dialog', { name: 'Speaker for the Dead' }).waitFor();
 });
 
 test('every visible volume stays reachable across desktop and phone layouts', async (t) => {
@@ -104,18 +114,51 @@ test('every visible volume stays reachable across desktop and phone layouts', as
   await page.evaluate(() => document.fonts.ready);
   const volumes = await titles(page.locator('[data-volume]'));
   assert.equal(new Set(volumes).size, volumes.length);
-  for (const width of [320, 390, 768, 895, 900, 1320]) {
+  assert.equal(volumes.length, 143);
+  assert.equal(await page.locator('.little-sign').count(), 4);
+  assert.equal(await page.locator('.warhammer [data-volume]').count(), 9);
+  for (const width of [320, 390, 620, 768, 895, 937, 938, 1024, 1320, 1751]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.locator('.phone-wizard').waitFor({ state: width < 897 ? 'attached' : 'detached' });
     const { blocked, seen, overflow } = await page.evaluate(() => {
       const blocked = [],
         seen = [];
-      for (const el of document.querySelectorAll('[data-volume]')) {
+      const books = [...document.querySelectorAll('[data-volume]')];
+      const boxes = books.map((el) => el.getBoundingClientRect());
+      for (const sign of document.querySelectorAll('.little-sign')) {
+        const lamp = sign.getBoundingClientRect();
+        for (const box of boxes) {
+          if (
+            box.top < lamp.bottom &&
+            box.bottom > lamp.top &&
+            box.right + 5 > lamp.left &&
+            box.left - 5 < lamp.right
+          ) {
+            blocked.push('Neon too close to a book');
+          }
+        }
+      }
+      const plates = [...document.querySelectorAll('.plate')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((r) => r.width > 0);
+      const cabinet = document.querySelector('.cabinet').getBoundingClientRect();
+      for (const a of plates) {
+        if (a.left < cabinet.left || a.right > cabinet.right) blocked.push('Plaque outside cabinet');
+        if (
+          plates.some(
+            (b) =>
+              a !== b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top,
+          )
+        )
+          blocked.push('Overlapping plaques');
+      }
+      for (const el of books) {
         el.scrollIntoView({ block: 'center', behavior: 'instant' });
         const { x, y, width, height } = el.getBoundingClientRect();
         const shelf = el.closest('section').getBoundingClientRect();
-        if (x < shelf.left - 1 || x + width > shelf.right + 1) blocked.push(el.title + ' overhangs shelf');
-        if (!el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) blocked.push(el.title);
+        if (x < shelf.left - 1 || x + width > shelf.right + 1)
+          blocked.push(el.title + ' overhangs shelf');
+        if (!el.contains(document.elementFromPoint(x + width / 2, y + height / 2)))
+          blocked.push(el.title);
         seen.push(el.title);
       }
       return { blocked, seen, overflow: document.body.scrollWidth > innerWidth };
@@ -128,14 +171,14 @@ test('every visible volume stays reachable across desktop and phone layouts', as
 
 test('the neon picker can pin a design with reduced motion enabled', async (t) => {
   const page = await visit(t);
-  await button(page, 'Browse neon signs').click();
+  await page.locator('.west .lamp-base').click();
   const play = await page.locator('.light-options button').innerText();
   assert.ok(Number(play.replace(/\D/g, '')) >= 1000);
   await page.getByRole('combobox').selectOption({ label: 'The Hobbit' });
   const sign = page.locator('.light-grid button').first();
   const title = await sign.getAttribute('title');
   await sign.click();
-  assert.ok((await page.locator('.switch-sign').getAttribute('title')).startsWith(title));
+  assert.ok((await page.locator('.west .switch-sign').getAttribute('title')).startsWith(title));
   await page.reload();
   await page.waitForFunction(
     (name) => document.querySelector('.switch-sign')?.title.startsWith(name),
@@ -209,13 +252,116 @@ test('long guides keep the selected volume in view and controls reachable on pho
     const row = document.querySelector('.face-out-row');
     const active = row.querySelector('[aria-current]').getBoundingClientRect();
     const box = row.getBoundingClientRect();
-    return active.right <= box.right + 1 && active.left >= box.left - 1 && active.bottom <= box.bottom + 1;
+    return (
+      active.right <= box.right + 1 && active.left >= box.left - 1 && active.bottom <= box.bottom + 1
+    );
   });
   assert.equal(await page.locator('.face-out-row button').count(), 14);
-  assert.equal(await page.locator('.bs-panel').evaluate((el) => el.clientHeight >= el.scrollHeight), true);
+  assert.equal(
+    await page.locator('.bs-panel').evaluate((el) => el.clientHeight >= el.scrollHeight),
+    true,
+  );
   await page.setViewportSize({ width: 320, height: 480 });
-  await page.locator('.bs-panel').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.locator('.bs-panel').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   assert.ok(await button(page, 'Close').evaluate((el) => el.getBoundingClientRect().top >= 0));
   await button(page, 'Close').click();
   await page.locator('dialog').waitFor({ state: 'detached' });
+});
+
+test('search and reading guides respect selected titles and sparse series', async (t) => {
+  const page = await visit(t);
+  await button(page, 'Find a book').click();
+  const search = page.getByRole('searchbox');
+  for (const name of [
+    'The Great Gatsby',
+    'The Fellowship of the Ring',
+    'The Two Towers',
+    'The Return of the King',
+  ]) {
+    await search.fill(name);
+    assert.equal(await page.locator('.index-rows button').count(), 0);
+  }
+  await search.fill('warhammer');
+  const results = await page.locator('.index-rows strong').allTextContents();
+  assert.deepEqual(results.sort(), (await titles(page.locator('.warhammer [data-volume]'))).sort());
+  await search.fill('Rhythm of War');
+  await search.press('Enter');
+  await page.getByRole('dialog', { name: 'Rhythm of War' }).waitFor();
+  assert.deepEqual(await page.locator('.face-out-row button > span:last-child').allTextContents(), [
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+  ]);
+  await page.keyboard.press('Escape');
+  await search.fill('Mort');
+  await search.press('Enter');
+  await page.getByRole('dialog', { name: 'Mort' }).waitFor();
+  assert.deepEqual(await page.locator('.face-out-row button > span:last-child').allTextContents(), [
+    '4',
+    '8',
+    '11',
+    '13',
+    '15',
+  ]);
+});
+
+test('Sanderson and Lightbringer have complete sets, independent labels and searchable locations', async (t) => {
+  const page = await visit(t);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sets = {
+    stormlight: [
+      'The Way of Kings',
+      'Words of Radiance',
+      'Oathbringer',
+      'Rhythm of War',
+      'Wind and Truth',
+    ],
+    mistborn: ['Mistborn: The Final Empire', 'The Well of Ascension', 'The Hero of Ages'],
+    reckoners: ['Steelheart', 'Firefight', 'Calamity'],
+    prism: [
+      'The Black Prism',
+      'The Blinding Knife',
+      'The Broken Eye',
+      'The Blood Mirror',
+      'The Burning White',
+    ],
+  };
+  for (const [name, names] of Object.entries(sets)) {
+    assert.deepEqual(await titles(page.locator('.' + name + ' [data-volume]')), names);
+  }
+  assert.deepEqual(await page.locator('.thieves .plate').allTextContents(), [
+    'Gentleman Bastards',
+    'Farseer',
+  ]);
+  assert.deepEqual(await page.locator('.band .plate').allTextContents(), ['The Witcher', 'The Band']);
+  assert.equal(await page.locator('.plate').filter({ hasText: '&' }).count(), 0);
+  await button(page, 'Find a book').click();
+  const search = page.getByRole('searchbox');
+  for (const [query, count] of [
+    ['Cosmere', 8],
+    ['Mistborn', 3],
+    ['Steelheart', 3],
+    ['Stormlight', 5],
+  ]) {
+    await search.fill(query);
+    assert.equal(await page.locator('.index-rows strong').count(), count);
+  }
+  await search.fill('Calamity');
+  await search.press('Enter');
+  await button(page, 'Show on shelf').click();
+  const book = button(page, 'Open Calamity');
+  await page.locator('[data-volume="calamity"]:focus').waitFor();
+  assert.ok(
+    await book.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top > 0 && rect.bottom < innerHeight;
+    }),
+  );
+  await page.goBack();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), 'Calamity');
 });

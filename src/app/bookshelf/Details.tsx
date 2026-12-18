@@ -10,7 +10,8 @@ import { shelf } from './shelves';
 type Props = { book: Book; open: (book: Book) => void };
 
 function Series({ book, open }: Props) {
-  const { ordered, name } = groupFor(book);
+  const { ordered, name, books } = groupFor(book);
+  const partial = ordered.some((b, i) => b.position !== i + 1);
   const row = useRef<HTMLDivElement>(null);
   const panel = landscapeIndex(book.series);
   const columns =
@@ -40,19 +41,29 @@ function Series({ book, open }: Props) {
       )}
       <div className="face-out-name">
         <strong>{name}</strong>
-        <small>Reading order</small>
+        <small>
+          {books.length !== ordered.length
+            ? 'Reading order · ' +
+              books.length +
+              (books.length === 1 ? ' book' : ' books') +
+              ' on this shelf'
+            : partial
+              ? 'Selected volumes in reading order'
+              : 'Reading order'}
+        </small>
       </div>
       <div ref={row} className="face-out-row" style={{ '--per-row': columns } as CSSProperties}>
-        {ordered.map((volume, i) => (
+        {ordered.map((volume) => (
           <button
             key={bookKey(volume)}
-            aria-label={i + 1 + '. ' + volume.title}
+            aria-label={volume.position + '. ' + volume.title}
             title={volume.title}
+            data-guide-only={books.includes(volume) ? undefined : true}
             aria-current={book === volume ? 'step' : undefined}
             onClick={() => open(volume)}
           >
             <Cover book={volume} small />
-            <span>{i + 1}</span>
+            <span>{volume.position}</span>
           </button>
         ))}
       </div>
@@ -60,8 +71,8 @@ function Series({ book, open }: Props) {
   );
 }
 
-export function Details({ book, open }: Props) {
-  const { ordered, description, guide } = groupFor(book);
+export function Details({ book, open, showOnShelf }: Props & { showOnShelf: (book: Book) => void }) {
+  const { ordered, description, guide, books } = groupFor(book);
   const i = ordered.indexOf(book);
   const knight = book === shelf.knight;
   const related = knight ? shelf.westeros[0] : shelf.westeros.includes(book) ? shelf.knight : undefined;
@@ -75,7 +86,8 @@ export function Details({ book, open }: Props) {
           <div className="bs-book-heading">
             {book.position && (
               <span className="book-edition">
-                {book.position} of {ordered.length} in this guide
+                {book.series} · Book {book.position}
+                {!books.includes(book) && ' · Guide only'}
               </span>
             )}
             <h2 id="bs-heading">{book.title}</h2>
@@ -107,6 +119,11 @@ export function Details({ book, open }: Props) {
             </button>
           )}
           <div className="bs-actions">
+            {books.includes(book) && (
+              <button className="bs-locate" onClick={() => showOnShelf(book)}>
+                <Icon name="find" size={15} /> Show on shelf
+              </button>
+            )}
             <a href={catalogLink(book)} target="_blank" rel="noreferrer">
               Open Library <Icon name="arrow" size={14} />
             </a>

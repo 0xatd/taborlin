@@ -1,20 +1,22 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import LogoStrip from './LogoStrip';
+import { shelfBooks } from './bookshelf/series';
+import ProjectGallery from './ProjectGallery';
 import WindMode from './WindMode';
 
-const stats = [
+const specialties = [
   {
-    value: 'Websites & Apps',
-    label: 'Launch a website, sell a product online, or give your team a dashboard for daily operations.',
+    title: 'Software products',
+    description: 'Web applications and developer tools, including the infrastructure, billing, and APIs behind them.',
   },
   {
-    value: 'AI Agents & APIs',
-    label: 'Research sales prospects and draft follow-ups using data from the tools your team already uses.',
+    title: 'Applied AI',
+    description: 'AI agents that gather information, evaluate results, and take action through connected APIs.',
   },
   {
-    value: 'Maps & Data',
-    label: 'Track an approaching storm and see which power lines lie in its path.',
+    title: 'Geospatial systems',
+    description: 'Data pipelines and interactive maps that show how conditions change across locations and over time.',
   },
 ];
 
@@ -25,11 +27,11 @@ const work = [
     url: 'https://cheaptokens.ai',
     action: 'Open product',
     status: 'Live product',
-    metric: 'Checkout and API keys',
+    metric: 'Payments and API access',
     image: '/product-screenshots/cheaptokens.png',
     imageAlt: 'CheapTokens homepage showing discounted Venice API credit pricing',
     description:
-      'Buy Venice API credits at a discount and get an API key at checkout. No subscription required.',
+      'Developers buy Venice credits and get an API key at checkout. CheapTokens tracks usage against a prepaid balance.',
   },
   {
     title: 'Weather Map Demo',
@@ -38,45 +40,44 @@ const work = [
     action: 'Open demo',
     status: 'Live demo',
     metric: 'AccuWeather forecasts, imagery, and official alerts',
-    image: '/product-screenshots/weather-map.png',
-    imageAlt: 'Taborlin weather map with an interactive forecast canvas',
+    image: '/product-screenshots/pacific-northwest.webp',
+    imageAlt: 'Taborlin’s map showing AccuWeather satellite imagery and weather alerts over the Pacific Northwest',
     description:
-      'Explore live weather, follow storm alerts, and check conditions near public assets on an independent map built with AccuWeather data.',
+      'This independent map combines live weather imagery, forecasts, and public infrastructure data. Select a location to see which alerts apply.',
   },
   {
     title: 'Sunset Projects',
-    label: 'Notes from past projects',
+    label: 'Apps, maps, video, and Linux',
     url: 'https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md',
     action: 'Read project stories',
     status: 'Archive',
-    metric: 'Champion, Soshi, and earlier experiments',
-    image: '/product-screenshots/sunset-projects.png',
-    imageAlt: 'Sunset Projects archive of past Taborlin builds',
+    metric: 'Project gallery',
+    gallery: true as const,
     description:
-      'Alex shares what prompted each project, how it worked, and what happened after launch.',
+      'Open a project screenshot or watch the 15-second weather forecast for Athens.',
   },
 ];
 
 const capabilities = [
   {
-    title: 'Revenue & Partnerships',
+    title: 'Enterprise sales & partnerships',
     description:
-      'Deal structuring and procurement support for partnerships in energy, technology, and infrastructure.',
+      'Structure commercial agreements, develop partner channels, and navigate enterprise procurement.',
   },
   {
-    title: 'Go-to-Market Strategy',
+    title: 'Go-to-market strategy',
     description:
-      'Pricing, positioning, and distribution plans for software products, from direct sales to partner channels.',
+      'Identify target customers, set pricing, and choose how to distribute a new product.',
   },
   {
-    title: 'Product & Execution',
+    title: 'Product strategy',
     description:
-      'Test a working prototype with customers before deciding which features to build.',
+      'Decide which customer problems to solve, test prototypes, and set priorities for the product roadmap.',
   },
   {
-    title: 'Software, Data & AI',
+    title: 'Software architecture',
     description:
-      'Design and development for websites, web apps, APIs, and the data pipelines behind them.',
+      'Design the services, APIs, and data pipelines behind a product and take them into production.',
   },
 ];
 
@@ -98,11 +99,11 @@ function Hero() {
         <div>
           <p className="studio-label">Independent software studio</p>
           <h1>
-            AI agents, APIs,{' '}
-            <span>and live maps.</span>
+            Product engineering.{' '}
+            <span>Commercial strategy.</span>
           </h1>
-          <p className="mt-6 text-base sm:text-lg text-[#b9c1ce] max-w-xl leading-relaxed">
-            Taborlin builds custom websites and web&nbsp;apps for clients and runs its own products, including CheapTokens.
+          <p className="mt-6 text-base sm:text-lg text-[#b9c1ce] max-w-2xl leading-relaxed">
+            I build software for clients and run my own products through Taborlin. I also advise teams on pricing, partnerships, and enterprise sales.
           </p>
           <div className="flex flex-wrap items-center gap-4 mt-8">
             <a
@@ -124,18 +125,18 @@ function Hero() {
   );
 }
 
-function Stats() {
+function Specialties() {
   return (
     <section className="pb-20 sm:pb-24">
       <div className="max-w-5xl mx-auto px-6">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 border border-[#1f1f28] rounded-lg p-5 sm:p-6 bg-[#0a0a10]">
-          {stats.map((stat, i) => (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border border-[#1f1f28] rounded-lg p-5 sm:p-6 bg-[#0a0a10]">
+          {specialties.map((specialty, i) => (
             <div
-              key={stat.label}
-              className={`min-w-0 text-left ${i < stats.length - 1 ? 'sm:border-r sm:border-[#1f1f28] sm:pr-5' : ''}`}
+              key={specialty.title}
+              className={`min-w-0 text-left ${i < specialties.length - 1 ? 'md:border-r md:border-[#1f1f28] md:pr-5' : ''}`}
             >
-              <p className="text-xl sm:text-2xl font-semibold text-[#fafafa]">{stat.value}</p>
-              <p className="text-sm text-[#b0b4c0] mt-2 leading-relaxed break-words">{stat.label}</p>
+              <h2 className="text-xl lg:text-2xl font-semibold text-[#fafafa]">{specialty.title}</h2>
+              <p className="text-sm text-[#b0b4c0] mt-2 leading-relaxed break-words">{specialty.description}</p>
             </div>
           ))}
         </div>
@@ -151,7 +152,7 @@ function Work() {
         <div className="mb-12">
           <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Products & Tools</h2>
           <p className="text-sm text-[#c3c9d5] max-w-2xl">
-            Try a live product, explore a demo, or read the stories behind past projects.
+            Explore live software, try a demo, or look through earlier projects.
           </p>
         </div>
         <div className="space-y-5">
@@ -164,24 +165,26 @@ function Work() {
                 className="product-card group overflow-hidden bg-[#0a0a10] border border-[#1f1f28] rounded-lg hover:border-[#2a2a35] transition-colors"
               >
                 <div className={imageOnRight ? 'grid lg:grid-cols-[0.92fr_1.08fr]' : 'grid lg:grid-cols-[1.08fr_0.92fr]'}>
-                  <a
-                    href={item.url}
-                    target={item.url.startsWith('/') ? undefined : '_blank'}
-                    rel="noopener"
-                    aria-label={`${item.title} — ${item.action}`}
-                    className={`relative block aspect-[16/10] overflow-hidden border-b border-[#1f1f28] bg-[#06060B] lg:border-b-0 ${
-                      imageOnRight ? 'lg:order-2 lg:border-l' : 'lg:border-r'
-                    }`}
-                  >
-                    <Image
-                      src={item.image}
-                      alt={item.imageAlt}
-                      fill
-                      priority={index === 0}
-                      sizes="(min-width: 1024px) 540px, 100vw"
-                      className="product-shot object-cover transition duration-500 group-hover:scale-[1.02]"
-                    />
-                  </a>
+                  {item.gallery ? <ProjectGallery /> : (
+                    <a
+                      href={item.url}
+                      target={item.url.startsWith('/') ? undefined : '_blank'}
+                      rel="noopener"
+                      aria-label={`${item.title} — ${item.action}`}
+                      className={`relative block aspect-[16/10] overflow-hidden border-b border-[#1f1f28] bg-[#06060B] lg:border-b-0 ${
+                        imageOnRight ? 'lg:order-2 lg:border-l' : 'lg:border-r'
+                      }`}
+                    >
+                      <Image
+                        src={item.image}
+                        alt={item.imageAlt}
+                        fill
+                        preload={index === 0}
+                        sizes="(min-width: 1024px) 540px, 100vw"
+                        className="product-shot object-cover transition duration-500 group-hover:scale-[1.02]"
+                      />
+                    </a>
+                  )}
                   <div className={`min-w-0 p-6 sm:p-7 flex flex-col justify-between ${imageOnRight ? 'lg:order-1' : ''}`}>
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -267,19 +270,15 @@ function Footer() {
   return (
     <footer className="py-8 border-t border-[#1f1f28]">
       <div className="max-w-5xl mx-auto px-6 mb-8">
-        <Link
-          href="/bookshelf"
-          prefetch={false}
-          className="group flex flex-col-reverse sm:flex-row items-center justify-between gap-4 rounded-lg border border-[#1f1f28] bg-[#0a0a10] p-3 sm:pl-7 transition-colors hover:border-[#6e5536]"
-        >
-          <span className="flex w-full sm:w-auto sm:flex-col items-center sm:items-start justify-between gap-1 px-1 sm:px-0">
-            <span className="text-xs text-[#a1a1aa]">Off the clock</span>
-            <span className="text-base sm:text-xl font-medium text-[#fafafa]">
-              My bookshelf <span aria-hidden="true" className="ml-1 inline-block text-[#e4b678] motion-safe:transition-transform group-hover:translate-x-1">→</span>
+        <Link href="/bookshelf" prefetch={false} className="shelf-feature">
+          <span className="shelf-feature-copy">
+            <span className="shelf-feature-kicker">Off the clock</span>
+            <span className="shelf-feature-title">My bookshelf</span>
+            <span className="shelf-feature-action">
+              Browse {shelfBooks.length} books <span aria-hidden="true">→</span>
             </span>
           </span>
-          <Image src="/bookshelf/top-shelf.webp" alt="" unoptimized width={1150} height={336}
-            className="w-full sm:w-3/5 h-auto rounded" />
+          <Image src="/bookshelf/top-shelf.webp" alt="" unoptimized width={1380} height={684} />
         </Link>
       </div>
       <div className="max-w-5xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -301,7 +300,7 @@ export default function HomePage() {
       <WindMode><Navbar /></WindMode>
       <main id="main" className="relative z-10">
         <Hero />
-        <Stats />
+        <Specialties />
         <LogoStrip />
         <Work />
         <Capabilities />
