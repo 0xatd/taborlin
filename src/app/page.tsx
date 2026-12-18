@@ -303,6 +303,22 @@ function Contact() {
 function Footer() {
   return (
     <footer className="py-8 border-t border-[#1f1f28]">
+      <div className="max-w-5xl mx-auto px-6 mb-8">
+        <Link
+          href="/bookshelf"
+          prefetch={false}
+          className="group flex flex-col-reverse sm:flex-row items-center justify-between gap-4 rounded-lg border border-[#1f1f28] bg-[#0a0a10] p-3 sm:pl-7 transition-colors hover:border-[#6e5536]"
+        >
+          <span className="flex w-full sm:w-auto sm:flex-col items-center sm:items-start justify-between gap-1 px-1 sm:px-0">
+            <span className="text-xs text-[#a1a1aa]">Off the clock</span>
+            <span className="text-base sm:text-xl font-medium text-[#fafafa]">
+              My bookshelf <span aria-hidden="true" className="ml-1 inline-block text-[#e4b678] motion-safe:transition-transform group-hover:translate-x-1">→</span>
+            </span>
+          </span>
+          <Image src="/bookshelf/top-shelf.webp" alt="" unoptimized width={1150} height={265}
+            className="w-full sm:w-3/5 h-auto rounded" />
+        </Link>
+      </div>
       <div className="max-w-5xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
         <p className="text-xs text-[#a1a1aa]/40">&copy; 2026 Taborlin</p>
         <div className="flex gap-6 text-xs text-[#a1a1aa]/40">
