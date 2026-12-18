@@ -125,10 +125,10 @@ export async function GET(request: Request) {
       headers: {
         'Content-Type': 'application/octet-stream',
         // Browsers revalidate after five minutes; the CDN keeps serving the
-        // hourly forecast and refreshes stale copies in the background.
-        'Cache-Control': `public, max-age=${Math.min(300, ttl)}, s-maxage=${ttl}, stale-while-revalidate=86400`,
-        'CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=86400`,
-        'Vercel-CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=86400`,
+        // hourly forecast and may serve it up to 10 minutes stale while refreshing.
+        'Cache-Control': `public, max-age=${Math.min(300, ttl)}, s-maxage=${ttl}, stale-while-revalidate=600`,
+        'CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=600`,
+        'Vercel-CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=600`,
         'X-Wind-Valid': new Date(valid).toISOString(),
         'X-Wind-Run': new Date(run).toISOString(),
       },
