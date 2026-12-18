@@ -569,7 +569,7 @@ function WindCanvas({
   useEffect(() => {
     fieldRef.current = field;
     redrawRef.current?.();
-    return paintWind(map, field.data);
+    return paintWind(map, field.data, field.width, field.height);
   }, [map, field]);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -697,7 +697,7 @@ function WindCanvas({
     };
 
     const animate = (now: number) => {
-      const data = fieldRef.current.data;
+      const { data, width: gridWidth, height: gridHeight } = fieldRef.current;
       const dt = lastFrameTime ? Math.min(3, (now - lastFrameTime) / 16.667) : 1;
       lastFrameTime = now;
       const center = map.getCenter();
@@ -726,7 +726,7 @@ function WindCanvas({
       const sample = (px: number, py: number) => {
         const lon = center.lng + (px - width / 2) / pxPerDegree;
         const lat = (Math.atan(Math.sinh((y - (py - height / 2) / size) * 2 * Math.PI)) * 180) / Math.PI;
-        return windAt(data, lon, lat);
+        return windAt(data, lon, lat, gridWidth, gridHeight);
       };
 
       if (reducedMotion) {
@@ -892,7 +892,7 @@ function Reading({ map, field, unit }: { map: MapboxMap; field: Forecast; unit: 
       map.off('click', inspect);
     };
   }, [map]);
-  const v = windAt(field.data, center.lng, center.lat);
+  const v = windAt(field.data, center.lng, center.lat, field.width, field.height);
   const speed = Math.hypot(v.x, v.y);
   const direction = ((Math.atan2(-v.x, v.y) * 180) / Math.PI + 360) % 360;
   const from = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(direction / 45) % 8];
@@ -1083,22 +1083,52 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
     return () => window.clearTimeout(timer);
   }, [map, retry, mapError]);
 
+  // The ambient background loads a compact 1 degree grid first. Opening the
+  // interactive map upgrades to the full 0.25 degree forecast in place.
+  const ambientOnly = !expanded && selectedHour === 0;
   useEffect(() => {
     const controller = new AbortController();
+    const signal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]);
+    const accept = (data: Forecast) =>
+      setField((current) =>
+        current?.run === data.run &&
+        current.valid === data.valid &&
+        current.hour === data.hour &&
+        current.width >= data.width
+          ? current
+          : data,
+      );
+    const fail = () => {
+      if (!controller.signal.aborted) setWeatherFailed(true);
+    };
     const timer = window.setTimeout(
       () => {
-        loadForecast(selectedHour, AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]))
+        if (ambientOnly) {
+          loadForecast(0, signal(), 'ambient')
+            .then((data) => {
+              if (controller.signal.aborted) return;
+              accept(data);
+              setWeatherFailed(false);
+            })
+            .catch(() => {
+              // Fall back to the full grid if the compact one is unavailable.
+              if (controller.signal.aborted) return;
+              loadForecast(0, signal()).then((data) => {
+                if (controller.signal.aborted) return;
+                accept(data);
+                setWeatherFailed(false);
+              }, fail);
+            });
+          return;
+        }
+        loadForecast(selectedHour, signal())
           .then((data) => {
             if (!controller.signal.aborted) {
-              setField((current) =>
-                current?.run === data.run && current.valid === data.valid ? current : data,
-              );
+              accept(data);
               setWeatherFailed(false);
             }
           })
-          .catch(() => {
-            if (!controller.signal.aborted) setWeatherFailed(true);
-          });
+          .catch(fail);
       },
       selectedHour ? 180 : 0,
     );
@@ -1108,7 +1138,7 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
       window.clearTimeout(timer);
       window.clearTimeout(rollover);
     };
-  }, [selectedHour, refresh]);
+  }, [selectedHour, refresh, ambientOnly]);
 
   useEffect(() => {
     if (!map) return;
@@ -1203,6 +1233,10 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
   );
 }
 
+// Earlier versions saved "false" on every visit, even when nobody touched the
+// toggle, so the old key is ignored and only choices made from now on count.
+const WIND_STORAGE_KEY = 'taborlin-wind-mode-v2';
+
 /** URL and a saved toggle win. Otherwise the ambient background starts on. */
 function ambientWindEnabled(requested: string | null, saved: string | null, reduceMotion: boolean) {
   if (requested) return ['1', 'true', 'map'].includes(requested);
@@ -1218,20 +1252,19 @@ export default function WindMode() {
   const open = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (touched.current) return;
+    // Runs right after hydration, so the server and first client render match.
+    if (!touched.current) {
       const requested = new URLSearchParams(window.location.search).get('wind');
       let saved: string | null = null;
       try {
-        saved = localStorage.getItem('taborlin-wind-mode');
+        saved = localStorage.getItem(WIND_STORAGE_KEY);
       } catch {}
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       setEnabled(ambientWindEnabled(requested, saved, reduceMotion));
       // Only an explicit ?wind=map opens the interactive map. The ambient
       // background never traps scrolling.
       setExpanded(requested === 'map');
-    }, 0);
-    return () => window.clearTimeout(timer);
+    }
   }, []);
 
   useEffect(() => {
@@ -1262,7 +1295,7 @@ export default function WindMode() {
               touched.current = true;
               setEnabled(!enabled);
               try {
-                localStorage.setItem('taborlin-wind-mode', String(!enabled));
+                localStorage.setItem(WIND_STORAGE_KEY, String(!enabled));
               } catch {}
             }}
           >

@@ -216,7 +216,7 @@ try {
     await enable.waitFor();
     assert.equal(await enable.getAttribute('aria-pressed'), 'false');
     assert.equal(await enable.getAttribute('title'), 'Enable wind background');
-    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode')), 'false');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'false');
     await page.locator('.wind-mapbox').waitFor({ state: 'detached' });
     await page.reload();
     await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
@@ -226,7 +226,7 @@ try {
       await page.getByRole('button', { name: 'Disable wind background' }).getAttribute('aria-pressed'),
       'true',
     );
-    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode')), 'true');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'true');
     await page.locator('.wind-mapbox').waitFor();
     assert.equal(await page.locator('[role=dialog]').count(), 0);
     const halves = await page
@@ -234,6 +234,24 @@ try {
       .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
     assert.equal(halves.length, 2);
     assert.ok(Math.abs(halves[0] - halves[1]) < 1, 'logo loop halves must match');
+    await page.close();
+  });
+
+  await test('an old auto-saved off value no longer keeps the ambient wind off', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await mockMap(page);
+    await page.addInitScript(() => localStorage.setItem('taborlin-wind-mode', 'false'));
+    await page.goto(`${base}/`);
+    const toggle = page.getByRole('button', { name: 'Disable wind background' });
+    await toggle.waitFor();
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    await page.locator('.wind-mapbox').waitFor();
+    await toggle.click();
+    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'false');
+    await page.reload();
+    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
+    assert.equal(await page.locator('.wind-view').count(), 0);
     await page.close();
   });
 
@@ -248,7 +266,7 @@ try {
     await enable.waitFor();
     assert.equal(await enable.getAttribute('aria-pressed'), 'false');
     assert.equal(await page.locator('.wind-view').count(), 0);
-    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode', 'true'));
+    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode-v2', 'true'));
     await page.reload();
     const disable = page.getByRole('button', { name: 'Disable wind background' });
     await disable.waitFor();
