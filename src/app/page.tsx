@@ -52,28 +52,28 @@ const work = [
       'CheapTokens lets developers buy discounted Venice API credits, pay through a lightweight checkout flow, and start using a compatible API key without a sales call or subscription.',
   },
   {
-    title: 'Champion',
-    label: 'Sales memory for AE and BD workflows',
-    url: 'https://github.com/0xatd/0xatd/blob/main/projects/champion.md',
-    action: 'Read case study',
-    status: 'Retired',
-    metric: 'Account research, follow-up, and deal memory',
-    image: '/product-screenshots/champion.png',
-    imageAlt: 'Champion homepage for a personal AI rolodex for successful account executives',
+    title: 'Weather Map Demo',
+    label: 'Interactive geospatial weather',
+    url: 'https://accuweather.taborlin.co',
+    action: 'Open demo',
+    status: 'Live demo',
+    metric: 'AccuWeather forecasts, imagery, and official alerts',
+    image: '/product-screenshots/weather-map.png',
+    imageAlt: 'Taborlin weather map with an interactive forecast canvas',
     description:
-      'Champion brought account research, meeting notes, and follow-ups together so sales teams could pick up a conversation where they left off. We retired the service in September 2026.',
+      'A live map for AccuWeather forecasts and imagery, official alerts, and watched public assets, built as an independent weather demonstration.',
   },
   {
-    title: 'Soshi',
-    label: 'Audience growth tool',
-    url: '/soshi',
-    action: 'View project',
-    status: 'Internal tool',
-    metric: 'Content ideas, scheduling, analytics, and repeatable growth loops',
-    image: '/product-screenshots/soshi.png',
-    imageAlt: 'Soshi homepage showing a social media growth workspace',
+    title: 'Sunset Projects',
+    label: 'Archive of past shipped builds',
+    url: 'https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md',
+    action: 'Read case study',
+    status: 'Archive',
+    metric: 'Champion, Soshi, and earlier experiments',
+    image: '/product-screenshots/sunset-projects.png',
+    imageAlt: 'Sunset Projects archive of past Taborlin builds',
     description:
-      'Soshi helps Taborlin turn product work into social content, build a consistent publishing calendar, track what performs, and double down on the formats that grow audience, leads, and attention.',
+      'Alex’s past shipped builds, including Champion, Soshi, and earlier experiments, written up as STAR stories.',
   },
 ];
 
@@ -187,7 +187,7 @@ function Work() {
         <div className="mb-12">
           <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Products & Tools</h2>
           <p className="text-sm text-[#a1a1aa] max-w-2xl">
-            Selected work in AI infrastructure, sales research, and audience growth.
+            Selected work in AI infrastructure, geospatial weather, and earlier product builds.
           </p>
         </div>
         <div className="space-y-5">
@@ -315,7 +315,7 @@ function Footer() {
               My bookshelf <span aria-hidden="true" className="ml-1 inline-block text-[#e4b678] motion-safe:transition-transform group-hover:translate-x-1">→</span>
             </span>
           </span>
-          <Image src="/bookshelf/top-shelf.webp" alt="" unoptimized width={1150} height={265}
+          <Image src="/bookshelf/top-shelf.webp" alt="" unoptimized width={1150} height={336}
             className="w-full sm:w-3/5 h-auto rounded" />
         </Link>
       </div>

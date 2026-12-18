@@ -21,6 +21,8 @@ type Company = {
   fallback?: string;
   /** Optional text shown beside a mark when the icon alone is too ambiguous. */
   wordmark?: string;
+  /** Extra classes on the logo image, after `.logo-item`. */
+  itemClassName?: string;
   /**
    * Tailwind classes layered on top of .logo-text for the text fallback
    * (used for brand-specific type treatments).
@@ -32,15 +34,15 @@ type Company = {
  * Previous companies, in visual order. Logos live in public/logos/.
  * The .logo-item CSS in globals.css re-colors any source to the same
  * muted off-white, so source color does not matter when the background
- * is transparent. Spireon and XYO are monochrome wordmarks drawn to the
- * same cap height as the other marks.
+ * is transparent. Esri is slightly taller so the horizontal lockup
+ * matches the cap height of the other marks.
  */
 const companies: Company[] = [
-  { name: 'Esri', logo: '/logos/esri.svg', wordmark: 'Esri' },
+  { name: 'Esri', logo: '/logos/esri.svg', itemClassName: 'logo-item-esri' },
   { name: 'DTN', logo: '/logos/dtn.svg' },
   { name: 'WeatherXM', logo: '/logos/weatherxm.png' },
-  { name: 'Spireon', logo: '/logos/spireon.svg' },
-  { name: 'Enterprise Holdings', logo: '/logos/enterpriseholdings.svg' },
+  { name: 'Spireon', logo: '/logos/spireon.png' },
+  { name: 'Enterprise Holdings', logo: '/logos/enterprise.svg' },
   { name: 'XYO Network', logo: '/logos/xyo.svg' },
 ];
 
@@ -77,7 +79,9 @@ function LogoItem({ company }: { company: Company }) {
         loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
-        className={company.wordmark ? 'logo-item logo-item-with-wordmark' : 'logo-item'}
+        className={['logo-item', company.wordmark && 'logo-item-with-wordmark', company.itemClassName]
+          .filter(Boolean)
+          .join(' ')}
       />
       {company.wordmark ? (
         <span className={`logo-text select-none ${company.textClassName ?? ''}`}>

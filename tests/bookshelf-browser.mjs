@@ -33,11 +33,24 @@ test('the homepage links to the public shelf and individual books can be shared'
   assert.equal(await link.getAttribute('href'), '/bookshelf');
   await link.click();
   await page.locator('.cabinet').waitFor();
-  assert.deepEqual(await titles(page.locator('.legends button')), ['Dune', 'Ender’s Game', 'The Hobbit']);
+  assert.deepEqual(await titles(page.locator('.legends button')), [
+    'The Name of the Wind',
+    'The Wise Man’s Fear',
+    'The Slow Regard of Silent Things',
+    'The Narrow Road Between Desires',
+  ]);
+  assert.deepEqual(await titles(page.locator('.row-3 button')), [
+    'The Hobbit',
+    'The Fellowship of the Ring',
+    'The Two Towers',
+    'The Return of the King',
+  ]);
+  assert.deepEqual(await titles(page.locator('.journeys button')), ['Dune', 'Ender’s Game']);
   assert.deepEqual(await titles(page.locator('.classic-set button')), [
     'The Count of Monte Cristo',
     'King Arthur and His Knights of the Round Table',
     'Mythology: Timeless Tales of Gods and Heroes',
+    'The Great Gatsby',
   ]);
   await button(page, 'Open The Hobbit').click();
   await page.getByRole('dialog', { name: 'The Hobbit' }).waitFor();

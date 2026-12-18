@@ -354,16 +354,22 @@ await test('GFS sampling wraps longitudes and converts northward winds to screen
 await test('homepage keeps projects reachable and ORPG unlisted', async () => {
   const homepage = await (await fetch(base)).text();
   assert.ok(homepage.includes('https://cheaptokens.ai'));
-  assert.ok(homepage.includes('https://github.com/0xatd/0xatd/blob/main/projects/champion.md'));
-  assert.ok(homepage.includes('href="/soshi"'));
+  assert.ok(homepage.includes('https://accuweather.taborlin.co'));
+  assert.ok(homepage.includes('https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md'));
+  assert.ok(homepage.includes('Weather Map Demo'));
+  assert.ok(homepage.includes('Sunset Projects'));
+  assert.doesNotMatch(homepage, /projects\/champion\.md|href="\/soshi"/);
   assert.match(homepage, /Previously at/);
   assert.doesNotMatch(homepage, /Commercial background across/);
   for (const name of ['Esri', 'DTN', 'WeatherXM', 'Spireon', 'Enterprise Holdings', 'XYO Network']) {
     assert.ok(homepage.includes(name), name);
   }
+  assert.ok(homepage.includes('/logos/enterprise.svg'));
+  assert.ok(homepage.includes('/logos/spireon.png'));
+  assert.doesNotMatch(homepage, /logo-item-with-wordmark|\/logos\/spireon\.svg|\/logos\/enterpriseholdings\.svg/);
   assert.doesNotMatch(
     homepage,
-    /Orpheus AI|Enline Energy|Milsoft|Grubhub|Everbridge|American International Group|Trueo|AccuWeather|Motic/,
+    /Orpheus AI|Enline Energy|Milsoft|Grubhub|Everbridge|American International Group|Trueo|Motic/,
   );
   assert.doesNotMatch(homepage, /(?:soshi|champion)\.taborlin\.co|href="\/orpg"/);
   assert.equal((await fetch(base + '/soshi')).status, 200);
