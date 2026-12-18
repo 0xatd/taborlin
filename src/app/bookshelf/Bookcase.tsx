@@ -275,21 +275,23 @@ export function Bookcase({ open }: { open: PickBook }) {
           {art(carl.slice(1), 6)}
           <Plate>Dungeon Crawler Carl</Plate>
         </div>
-        <div className="ledge tarzan" role="group" aria-label="Tarzan">
-          {face(jungle[0])}
-          {art(jungle.slice(1, 6), 5)}
-          {pile(jungle.slice(6))}
-          <Plate>Tarzan</Plate>
+        <div className="shelf-trio">
+          <div className="ledge" role="group" aria-label="Joe Abercrombie">
+            {law.map(face)}
+            <Plate>Joe Abercrombie · The First Law</Plate>
+          </div>
+          <div className="ledge tarzan" role="group" aria-label="Tarzan">
+            {face(jungle[0])}
+            {art(jungle.slice(1, 6), 5)}
+            {pile(jungle.slice(6))}
+            <Plate>Tarzan</Plate>
+          </div>
+          <div className="ledge" role="group" aria-label="Anthony Ryan">
+            {raven.map(face)}
+            <Plate>Anthony Ryan · Raven’s Shadow</Plate>
+          </div>
         </div>
-        <div className="ledge" role="group" aria-label="Joe Abercrombie">
-          {law.map(face)}
-          <Plate>Joe Abercrombie · The First Law</Plate>
-        </div>
-        <div className="ledge" role="group" aria-label="Anthony Ryan">
-          {raven.map(face)}
-          <Plate>Anthony Ryan · Raven’s Shadow</Plate>
-        </div>
-        <div className="ledge" role="group" aria-label="Space Wolf">
+        <div className="ledge wolves" role="group" aria-label="Space Wolf">
           {wolves.map(face)}
           <Plate>William King · Space Wolf</Plate>
         </div>

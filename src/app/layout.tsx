@@ -2,31 +2,17 @@ import type { Metadata } from 'next';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import './globals.css';
 
+const title = 'Taborlin | Independent software studio';
+const description =
+  'Taborlin builds custom websites and web apps for clients and runs its own products. Explore AI agents, APIs, and live maps.';
+
 export const metadata: Metadata = {
   metadataBase: new URL('https://taborlin.co'),
-  title: {
-    default: 'Taborlin — Building Agents and Applied AI Products',
-    template: '%s — Taborlin',
-  },
-  description:
-    'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-  openGraph: {
-    title: 'Taborlin — Building Agents and Applied AI Products',
-    description:
-      'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-    url: 'https://taborlin.co',
-    siteName: 'Taborlin',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Taborlin — Building Agents and Applied AI Products',
-    description:
-      'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-  },
-  alternates: {
-    canonical: 'https://taborlin.co',
-  },
+  title: { default: title, template: '%s — Taborlin' },
+  description,
+  openGraph: { title, description, url: 'https://taborlin.co', siteName: 'Taborlin', type: 'website' },
+  twitter: { card: 'summary_large_image', title, description },
+  alternates: { canonical: 'https://taborlin.co' },
 };
 
 export default function RootLayout({
@@ -45,8 +31,7 @@ export default function RootLayout({
               '@type': 'Organization',
               name: 'Taborlin',
               url: 'https://taborlin.co',
-              description:
-                'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
+              description,
               sameAs: ['https://github.com/0xatd'],
             }),
           }}

@@ -1,40 +1,20 @@
-import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import LogoStrip from './LogoStrip';
 import WindMode from './WindMode';
 
-export const metadata: Metadata = {
-  title: 'Taborlin — Building Agents and Applied AI Products',
-  description:
-    'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-  openGraph: {
-    title: 'Taborlin — Building Agents and Applied AI Products',
-    description:
-      'Taborlin builds agents and applied AI products for inference, sales, social operations, maps, and data workflows.',
-    url: 'https://taborlin.co',
-    siteName: 'Taborlin',
-    type: 'website',
-  },
-  alternates: {
-    canonical: 'https://taborlin.co',
-  },
-};
-
 const stats = [
   {
-    value: 'AI Agents',
-    label: 'We build AI agents that complete complex, time-intensive work so teams can move faster.',
+    value: 'Websites & Apps',
+    label: 'Launch a website, sell a product online, or give your team a dashboard for daily operations.',
   },
   {
-    value: 'Software & Tools',
-    label:
-      'We build software and internal tools that automate routine work, clarify data and trends, and help teams communicate more effectively.',
+    value: 'AI Agents & APIs',
+    label: 'Research sales prospects and draft follow-ups using data from the tools your team already uses.',
   },
   {
-    value: 'Data & Content',
-    label:
-      'We use open and proprietary data to make AI agents and software more accurate, more useful, and more effective.',
+    value: 'Maps & Data',
+    label: 'Track an approaching storm and see which power lines lie in its path.',
   },
 ];
 
@@ -45,15 +25,15 @@ const work = [
     url: 'https://cheaptokens.ai',
     action: 'Open product',
     status: 'Live product',
-    metric: 'Revenue product with checkout and API-key provisioning',
+    metric: 'Checkout and API keys',
     image: '/product-screenshots/cheaptokens.png',
     imageAlt: 'CheapTokens homepage showing discounted Venice API credit pricing',
     description:
-      'CheapTokens lets developers buy discounted Venice API credits, pay through a lightweight checkout flow, and start using a compatible API key without a sales call or subscription.',
+      'Buy Venice API credits at a discount and get an API key at checkout. No subscription required.',
   },
   {
     title: 'Weather Map Demo',
-    label: 'Interactive geospatial weather',
+    label: 'Forecasts and alerts for places you follow',
     url: 'https://accuweather.taborlin.co',
     action: 'Open demo',
     status: 'Live demo',
@@ -61,19 +41,19 @@ const work = [
     image: '/product-screenshots/weather-map.png',
     imageAlt: 'Taborlin weather map with an interactive forecast canvas',
     description:
-      'A live map for AccuWeather forecasts and imagery, official alerts, and watched public assets, built as an independent weather demonstration.',
+      'Explore live weather, follow storm alerts, and check conditions near public assets on an independent map built with AccuWeather data.',
   },
   {
     title: 'Sunset Projects',
-    label: 'Archive of past shipped builds',
+    label: 'Notes from past projects',
     url: 'https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md',
-    action: 'Read case study',
+    action: 'Read project stories',
     status: 'Archive',
     metric: 'Champion, Soshi, and earlier experiments',
     image: '/product-screenshots/sunset-projects.png',
     imageAlt: 'Sunset Projects archive of past Taborlin builds',
     description:
-      'Alex’s past shipped builds, including Champion, Soshi, and earlier experiments, written up as STAR stories.',
+      'Alex shares what prompted each project, how it worked, and what happened after launch.',
   },
 ];
 
@@ -81,71 +61,55 @@ const capabilities = [
   {
     title: 'Revenue & Partnerships',
     description:
-      'Enterprise Holdings deal structuring, executive relationship development, and strategic partnerships across energy, technology, and infrastructure. Direct experience navigating procurement, compliance, and multi-stakeholder sales cycles.',
+      'Deal structuring and procurement support for partnerships in energy, technology, and infrastructure.',
   },
   {
-    title: 'GTM & Strategy',
+    title: 'Go-to-Market Strategy',
     description:
-      'Market positioning, pricing strategy, distribution, and channel development. Product-led growth for SaaS. Marketplace dynamics and partner-driven go-to-market.',
+      'Pricing, positioning, and distribution plans for software products, from direct sales to partner channels.',
   },
   {
     title: 'Product & Execution',
     description:
-      'Zero-to-one product development, rapid prototyping, and roadmap prioritization. Multi-product operations with a bias toward shipping fast and iterating on signal.',
+      'Test a working prototype with customers before deciding which features to build.',
   },
   {
     title: 'Software, Data & AI',
     description:
-      'Full-stack product builds, data infrastructure, and AI-native workflows. Technical enough to ship production software, commercially focused on what moves the needle.',
+      'Design and development for websites, web apps, APIs, and the data pipelines behind them.',
   },
 ];
 
 function Navbar() {
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-[#06060B]/80 backdrop-blur-md border-b border-[#1f1f28]/50">
-      <div className="max-w-5xl mx-auto px-6 h-14 flex items-center justify-between">
-        <Link href="/" className="text-[#fafafa] text-sm font-semibold">
-          Taborlin
-        </Link>
-        <div className="flex items-center gap-6 sm:gap-8">
-          <a href="#work" className="text-sm text-[#a1a1aa] hover:text-[#fafafa] transition-colors">
-            Products
-          </a>
-          <a href="#capabilities" className="text-sm text-[#a1a1aa] hover:text-[#fafafa] transition-colors hidden sm:block">
-            Capabilities
-          </a>
-          <a
-            href="mailto:hello@taborlin.co"
-            className="text-sm text-[#06060B] bg-[#fafafa] hover:bg-[#e4e4e7] transition-colors px-3.5 py-1.5 rounded-md font-medium"
-          >
-            Contact
-          </a>
-        </div>
-      </div>
+    <nav className="site-nav" aria-label="Main">
+      <Link href="/" className="site-brand">Taborlin</Link>
+      <a href="#work">Products</a>
+      <a href="#capabilities" className="hidden sm:block">Capabilities</a>
+      <a href="mailto:hello@taborlin.co" className="site-contact">Contact</a>
     </nav>
   );
 }
 
 function Hero() {
   return (
-    <section className="pt-32 sm:pt-40 pb-16 sm:pb-20">
+    <section className="site-hero">
       <div className="max-w-5xl mx-auto px-6">
         <div>
-          <h1 className="text-[2rem] sm:text-5xl lg:text-[4rem] font-semibold text-[#fafafa] leading-[1.12] sm:leading-[1.08] max-w-4xl break-words">
-            <span className="block">Building agents</span>
-            <span className="block text-[#a1a1aa]">and applied AI products.</span>
+          <p className="studio-label">Independent software studio</p>
+          <h1>
+            AI agents, APIs,{' '}
+            <span>and live maps.</span>
           </h1>
-          <p className="mt-6 text-base sm:text-lg text-[#a1a1aa] max-w-3xl leading-relaxed">
-            Making autonomous systems useful in the real world — agent-native
-            operations, paid APIs, prediction-market tooling, and onchain
-            inference payments.
+          <p className="mt-6 text-base sm:text-lg text-[#b9c1ce] max-w-xl leading-relaxed">
+            Taborlin builds custom websites and web&nbsp;apps for clients and runs its own products, including CheapTokens.
           </p>
           <div className="flex flex-wrap items-center gap-4 mt-8">
             <a
               href="#work"
               className="text-sm text-[#06060B] bg-[#fafafa] hover:bg-[#e4e4e7] transition-colors px-5 py-2.5 rounded-md font-medium"
             >
-              See the products
+              Explore the work
             </a>
             <a
               href="mailto:hello@taborlin.co"
@@ -171,7 +135,7 @@ function Stats() {
               className={`min-w-0 text-left ${i < stats.length - 1 ? 'sm:border-r sm:border-[#1f1f28] sm:pr-5' : ''}`}
             >
               <p className="text-xl sm:text-2xl font-semibold text-[#fafafa]">{stat.value}</p>
-              <p className="text-xs sm:text-sm text-[#a1a1aa]/60 mt-2 leading-relaxed break-words">{stat.label}</p>
+              <p className="text-sm text-[#b0b4c0] mt-2 leading-relaxed break-words">{stat.label}</p>
             </div>
           ))}
         </div>
@@ -186,8 +150,8 @@ function Work() {
       <div className="max-w-5xl mx-auto px-6">
         <div className="mb-12">
           <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Products & Tools</h2>
-          <p className="text-sm text-[#a1a1aa] max-w-2xl">
-            Selected work in AI infrastructure, geospatial weather, and earlier product builds.
+          <p className="text-sm text-[#c3c9d5] max-w-2xl">
+            Try a live product, explore a demo, or read the stories behind past projects.
           </p>
         </div>
         <div className="space-y-5">
@@ -197,7 +161,7 @@ function Work() {
             return (
               <article
                 key={item.title}
-                className="product-card group overflow-hidden bg-[#0a0a10] border border-[#1f1f28] rounded-lg hover:border-[#2a2a35] transition-all"
+                className="product-card group overflow-hidden bg-[#0a0a10] border border-[#1f1f28] rounded-lg hover:border-[#2a2a35] transition-colors"
               >
                 <div className={imageOnRight ? 'grid lg:grid-cols-[0.92fr_1.08fr]' : 'grid lg:grid-cols-[1.08fr_0.92fr]'}>
                   <a
@@ -221,10 +185,10 @@ function Work() {
                   <div className={`min-w-0 p-6 sm:p-7 flex flex-col justify-between ${imageOnRight ? 'lg:order-1' : ''}`}>
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-4">
-                        <span className="text-xs text-[#a1a1aa]/60 bg-[#16161e] border border-[#1f1f28] px-2.5 py-1 rounded-md">
+                        <span className="text-xs text-[#b0b4c0] bg-[#16161e] border border-[#1f1f28] px-2.5 py-1 rounded-md">
                           {item.status}
                         </span>
-                        <span className="text-xs text-[#a1a1aa]/50">{item.metric}</span>
+                        <span className="text-xs text-[#a1a1aa]">{item.metric}</span>
                       </div>
                       <a
                         href={item.url}
@@ -265,7 +229,7 @@ function Capabilities() {
       <div className="max-w-5xl mx-auto px-6">
         <div className="mb-12">
           <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Capabilities</h2>
-          <p className="text-sm text-[#a1a1aa]">Where product, partnerships, and execution overlap</p>
+          <p className="text-sm text-[#c3c9d5]">Software development and commercial strategy</p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {capabilities.map((cap) => (
@@ -285,9 +249,8 @@ function Contact() {
     <section id="contact" className="py-20 sm:py-24 border-t border-[#1f1f28]">
       <div className="max-w-5xl mx-auto px-6 text-center">
         <h2 className="text-2xl font-semibold text-[#fafafa] mb-3">Let&apos;s talk</h2>
-        <p className="text-sm text-[#a1a1aa] mb-8 max-w-md mx-auto leading-relaxed">
-          Open to partnerships, GTM, and operator roles where product
-          and agent-operated software execution overlap.
+        <p className="text-sm text-[#c3c9d5] mb-8 max-w-md mx-auto leading-relaxed">
+          Open to consulting projects, partnerships, and roles in product or go-to-market strategy.
         </p>
         <a
           href="mailto:hello@taborlin.co"
@@ -320,8 +283,8 @@ function Footer() {
         </Link>
       </div>
       <div className="max-w-5xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <p className="text-xs text-[#a1a1aa]/40">&copy; 2026 Taborlin</p>
-        <div className="flex gap-6 text-xs text-[#a1a1aa]/40">
+        <p className="text-xs text-[#c3c9d5]">&copy; 2026 Taborlin</p>
+        <div className="flex gap-6 text-xs text-[#c3c9d5]">
           <a href="#work" className="hover:text-[#a1a1aa] transition-colors">Work</a>
           <a href="#capabilities" className="hover:text-[#a1a1aa] transition-colors">Capabilities</a>
           <a href="mailto:hello@taborlin.co" className="hover:text-[#a1a1aa] transition-colors">Email</a>
@@ -333,10 +296,10 @@ function Footer() {
 
 export default function HomePage() {
   return (
-    <div className="relative isolate min-h-screen bg-[#06060B]">
-      <WindMode />
-      <Navbar />
-      <main className="relative z-10">
+    <div className="site-home relative isolate min-h-screen bg-[#06060B]">
+      <a className="site-skip" href="#main">Skip to content</a>
+      <WindMode><Navbar /></WindMode>
+      <main id="main" className="relative z-10">
         <Hero />
         <Stats />
         <LogoStrip />

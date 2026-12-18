@@ -40,22 +40,6 @@ const rising = [
   'https://cdn11.bigcommerce.com/s-65f8qukrjx/products/5806/images/16917/Brown_Dark_Age_cover__01418.1687451104.386.513.jpg?c=1',
   'https://cdn11.bigcommerce.com/s-65f8qukrjx/products/7850/images/19039/Light_Bringer_by_Pierce_Brown__89136.1741109779.386.513.jpg?c=1',
 ];
-const wheel = [
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_392581.png.df9412716c3b25cee211b53b925e6f77.png',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_38070.png.c5d30fc67e8489a0d69503be5372ccca.png',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_187206.jpg.f082fa15e944b5ba152a06e23ff5533b.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_58319.jpg.9fbf09907bee76e79d3583b55887691b.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_186991.jpg.7e0e4e8c2545c3ba41118dd78c6a8cad.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_51064.jpg.c5044108fbf9432f72efd03d82ad776d.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_89404.jpeg.c30955e3ef03b24f647ec842b45a6db7.jpeg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_389374.jpg.49fd9642eaa19cd5843e4a34f0a8b17c.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_120906.jpg.a7f9c5177cab4e1819c410e1207739bf.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_150663.jpg.db5d01428b3e279183ff194f6e553e95.jpg',
-  'https://dragonmount.com/uploads/1282861877/large.gallery_2_2_520437.jpg.73ae3264ca9367e8220d2639dcacca6f.jpg',
-  'https://dragonmount.com/uploads/1290330182/large.gallery_2_2_575910.jpg.b076c0da2d692181c17d72be69b72bcc.jpg',
-  'https://dragonmount.com/uploads/1290330182/large.gallery_2_2_452189.png.d9000e80a956e4b40e996c1a71026268.png',
-  'https://dragonmount.com/uploads/gallery/category_2/large.gallery_2_2_2486039.jpg.be7ad30abd338750e0fc6bb72b593074.jpg',
-];
 
 export function edition(book: Book) {
   const index = (book.position || 0) - 1;
@@ -83,13 +67,6 @@ export function edition(book: Book) {
       url: rising[index],
       name: 'Subterranean Press · Limited edition',
       source: 'https://subterraneanpress.com/' + pages[index] + '/',
-    };
-  }
-  if (book.series === 'The Wheel of Time' && wheel[index]) {
-    return {
-      url: wheel[index],
-      name: 'Tor · Illustrated editions',
-      source: 'https://dragonmount.com/gallery/category/2-us-ebook-covers-original/',
     };
   }
 }

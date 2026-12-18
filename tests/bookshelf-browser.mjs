@@ -113,6 +113,8 @@ test('every visible volume stays reachable across desktop and phone layouts', as
       for (const el of document.querySelectorAll('[data-volume]')) {
         el.scrollIntoView({ block: 'center', behavior: 'instant' });
         const { x, y, width, height } = el.getBoundingClientRect();
+        const shelf = el.closest('section').getBoundingClientRect();
+        if (x < shelf.left - 1 || x + width > shelf.right + 1) blocked.push(el.title + ' overhangs shelf');
         if (!el.contains(document.elementFromPoint(x + width / 2, y + height / 2))) blocked.push(el.title);
         seen.push(el.title);
       }
@@ -167,4 +169,53 @@ test('cached jackets are shown even when they arrive before the page hydrates', 
   }
   await page.waitForFunction((s) => document.querySelector(s)?.style.opacity === '1', jacket);
   assert.equal(await page.locator('.red-rising .backup-art').count(), 0);
+});
+
+test('search matches titles, punctuation, aliases and coauthors and survives browsing', async (t) => {
+  const page = await visit(t);
+  await button(page, 'Find a book').click();
+  const search = page.getByRole('searchbox');
+  for (const [term, title] of [
+    ['the name of the wind', 'The Name of the Wind'],
+    ['middle earth', 'The Hobbit'],
+    ['Dantes', 'The Count of Monte Cristo'],
+    ['half blood prince', 'Harry Potter and the Half-Blood Prince'],
+    ['Taborlin', 'The Name of the Wind'],
+    ['Sanderson', 'The Gathering Storm'],
+  ]) {
+    await search.fill(term);
+    assert.equal(await page.locator('.index-rows strong').first().innerText(), title);
+  }
+  await search.press('Enter');
+  await page.getByRole('dialog', { name: 'The Gathering Storm' }).waitFor();
+  await button(page, '14. A Memory of Light').click();
+  await page.getByRole('dialog', { name: 'A Memory of Light' }).waitFor();
+  await page.goBack();
+  await search.waitFor();
+  assert.equal(await search.inputValue(), 'Sanderson');
+  // Chromium consumes the first Escape to clear a nonempty search input.
+  await page.keyboard.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  assert.equal(new URL(page.url()).hash, '');
+});
+
+test('long guides keep the selected volume in view and controls reachable on phones', async (t) => {
+  const page = await visit(t, '/bookshelf#a-memory-of-light');
+  await page.getByRole('dialog', { name: 'A Memory of Light' }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const row = document.querySelector('.face-out-row');
+    const active = row.querySelector('[aria-current]').getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    return active.right <= box.right + 1 && active.left >= box.left - 1 && active.bottom <= box.bottom + 1;
+  });
+  assert.equal(await page.locator('.face-out-row button').count(), 14);
+  assert.equal(await page.locator('.bs-panel').evaluate((el) => el.clientHeight >= el.scrollHeight), true);
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.locator('.bs-panel').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  assert.ok(await button(page, 'Close').evaluate((el) => el.getBoundingClientRect().top >= 0));
+  await button(page, 'Close').click();
+  await page.locator('dialog').waitFor({ state: 'detached' });
 });

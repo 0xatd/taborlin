@@ -20,9 +20,14 @@ function Series({ book, open }: Props) {
   useEffect(() => {
     const container = row.current;
     const current = container?.querySelector<HTMLElement>('[aria-current]');
-    if (container && current && current.offsetTop + current.offsetHeight > container.clientHeight) {
-      container.scrollTop = current.offsetTop - 8;
-    }
+    if (!container || !current) return;
+    // The dialog opens in the parent effect. Measure only once it has a layout.
+    const observer = new ResizeObserver(() => {
+      container.scrollLeft = current.offsetLeft - (container.clientWidth - current.offsetWidth) / 2;
+      container.scrollTop = current.offsetTop - (container.clientHeight - current.offsetHeight) / 2;
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
   }, [book]);
   return (
     <nav className="face-out" aria-label="Series guide">
@@ -67,20 +72,22 @@ export function Details({ book, open }: Props) {
       <div className="bs-detail">
         <Cover book={book} />
         <div>
-          {book.position && (
-            <span className="book-edition">
-              {book.position} of {ordered.length} in this guide
-            </span>
-          )}
-          <h2 id="bs-heading">{book.title}</h2>
-          <p className="bs-author">
-            {book.author}
-            {book.year && ' · ' + book.year}
-          </p>
+          <div className="bs-book-heading">
+            {book.position && (
+              <span className="book-edition">
+                {book.position} of {ordered.length} in this guide
+              </span>
+            )}
+            <h2 id="bs-heading">{book.title}</h2>
+            <p className="bs-author">
+              {book.author}
+              {book.year && ' · ' + book.year}
+            </p>
+          </div>
           {book.blurb && <p className="bs-reminder">{book.blurb}</p>}
           {!book.blurb && description && (
             <p className="bs-reminder">
-              <strong>About the series </strong>
+              <strong>About the series</strong>
               {description}
             </p>
           )}
