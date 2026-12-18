@@ -1,6 +1,6 @@
 # Company logos
 
-Self-hosted SVGs for the homepage "selected companies worked with" strip.
+The “Commercial experience across” strip uses self-hosted SVG and PNG logos. The AccuWeather wordmark comes from the weather map project.
 
 ## Why self-hosted
 External logo CDNs (Brandfetch, Clearbit, etc.) now require client IDs or

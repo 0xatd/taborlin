@@ -304,12 +304,19 @@ try {
     await page.goto(base + '/');
     assert.doesNotMatch(await page.locator('main').innerText(), /\bwe\b/i);
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [320, 360, 390, 640, 1024, 1280]) {
+    const hero = page.locator('.site-hero');
+    assert.match(await hero.innerText(), /Product engineering/);
+    assert.match(await hero.innerText(), /Commercial strategy/);
+    assert.doesNotMatch(await hero.innerText(), /CheapTokens/);
+    for (const width of [320, 360, 390, 640, 768, 1024, 1280]) {
       await page.setViewportSize({ width, height: 780 });
       const fits = await page.evaluate(() => {
         const nav = document.querySelector('.site-nav');
         const controls = document.querySelector('.wind-actions').getBoundingClientRect();
-        return nav.scrollWidth <= nav.clientWidth && controls.right <= innerWidth &&
+        const heading = document.querySelector('h1');
+        const lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
+        return heading.clientHeight <= 2 * lineHeight + 1 && heading.scrollWidth <= heading.clientWidth &&
+          nav.scrollWidth <= nav.clientWidth && controls.right <= innerWidth &&
           controls.bottom < document.querySelector('h1').getBoundingClientRect().top;
       });
       assert.ok(fits, 'header at ' + width);
@@ -420,7 +427,8 @@ await test('homepage keeps projects reachable and ORPG unlisted', async () => {
   assert.ok(homepage.includes('Weather Map Demo'));
   assert.ok(homepage.includes('Sunset Projects'));
   assert.doesNotMatch(homepage, /projects\/champion\.md|href="\/soshi"/);
-  assert.match(homepage, /Previously at/);
+  assert.match(homepage, /Commercial experience across/);
+  assert.ok(homepage.includes('/logos/accuweather.svg'));
   assert.doesNotMatch(homepage, /Commercial background across/);
   for (const name of ['Esri', 'DTN', 'WeatherXM', 'Spireon', 'Enterprise Holdings', 'XYO Network']) {
     assert.ok(homepage.includes(name), name);

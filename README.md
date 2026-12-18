@@ -41,11 +41,29 @@ access for live data.
 
 The homepage footer links to the read-only shelf at `/bookshelf`. Each volume
 has a shareable fragment such as `/bookshelf#the-hobbit`. Edit the public
-selections and reading guides in `src/app/bookshelf/series.ts`. Use `display`
-to show just the first few books from a longer guide. The arrangements live
+selections and full reading guides in `src/app/bookshelf/series.ts`. The
+`display` field accepts a count or specific volume numbers. Other series and
+individual titles live in `fiction.ts`. The arrangements live
 in `shelves.ts` and `Bookcase.tsx`. Keep personal exports and notes outside
-this repository. The only browser setting saved here is the neon preference.
+this repository. The only browser setting saved here is the neon preference for each light.
 
-Run both browser suites against the built site on port 3187 with
+Search results link to book details. **Show on shelf** focuses the physical
+copy, so it only appears on entries included in the display. A group of
+`Volumes` can have its own plaque within a `Bay`. Leave mixed singles unlabelled.
+
+The homepage uses `public/bookshelf/top-shelf.webp` (1380 × 684). The social
+preview uses `public/bookshelf/bookshelf-card.jpg` (1200 × 630). Refresh both
+from the top two rows with reduced motion enabled when those rows change.
+
+Run the browser suites against the built site on port 3187 with
 `CHROME_PATH=/usr/bin/chromium node --test tests/*.mjs`. The bookshelf tests
 block external images to exercise the illustrated fallback covers.
+
+## Project gallery
+
+`ProjectGallery.tsx` contains the archive sequence and the eight preview tiles.
+The project screenshots and captioned clip live under `public/product-screenshots`.
+The gallery draws on the [Sunset Projects archive](https://github.com/0xatd/0xatd/blob/main/projects/sunset-projects.md),
+[Spatix](https://github.com/0xatd/spatix), the Studio start screen, a personal Omarchy wallpaper banner
+and the [Athens demo](https://github.com/0xatd/weatherxm-venice-forecast-video/tree/main/examples/athens-2026-05-15).
+The satellite view is a capture from [the weather demo](https://accuweather.taborlin.co/).

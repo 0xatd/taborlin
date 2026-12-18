@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import './globals.css';
 
-const title = 'Taborlin | Independent software studio';
+const title = 'Taborlin | Product engineering and commercial strategy';
 const description =
-  'Taborlin builds custom websites and web apps for clients and runs its own products. Explore AI agents, APIs, and live maps.';
+  'Taborlin builds and runs software products across AI, payments, and mapping. The studio advises teams on pricing, partnerships, and enterprise sales.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://taborlin.co'),

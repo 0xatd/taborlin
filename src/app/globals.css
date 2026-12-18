@@ -170,13 +170,7 @@ html {
   opacity: 1;
 }
 
-.product-shot {
-  filter: grayscale(100%) saturate(0%) contrast(1.08) brightness(0.78);
-}
-
-.wind-mode-enabled .product-shot {
-  filter: none;
-}
+.logo-item-accuweather { height:clamp(21px,2vw,26px); }
 
 .wind-map-dragging,
 .wind-map-dragging *,
@@ -251,7 +245,7 @@ html {
   .site-nav { font-size:13px; }
   .site-contact { padding:7px 10px; }
   .site-hero { padding-top:7.5rem; }
-  .site-hero h1 { font-size:clamp(2rem,10.4vw,3.75rem); }
+  .site-hero h1 { font-size:clamp(1.55rem,8.45vw,3.35rem); }
   .studio-label { font-size:11px; letter-spacing:.11em; margin-bottom:14px; }
   .site-bar .wind-actions button { padding:0 9px; font-size:12px; gap:0; }
   .site-bar .wind-actions button:first-child { padding:0; width:37px; }
@@ -414,4 +408,42 @@ html {
   .wind-close { padding-inline:9px; }
   .wind-reading { padding:8px; }
   .wind-zoom button { width:39px; height:41px; }
+}
+
+@font-face {
+  font-family: "Newsreader";
+  src: url(/bookshelf/newsreader.woff2) format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+.shelf-feature {
+  display: grid;
+  grid-template-columns: 39% 61%;
+  align-items: center;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid #433d32;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #020f14af, #04151af0 45%), url(/bookshelf/atlas.webp) left 38% / 100% auto;
+  color: #f8e6c3;
+}
+.shelf-feature-copy { padding: 12px 9%; display: grid; justify-items: start; }
+.shelf-feature-kicker { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: #d5b884; }
+.shelf-feature-title { margin: 15px 0; font: 470 clamp(30px,4.2vw,47px)/1.12 "Newsreader", Georgia, serif; letter-spacing: -.045em; }
+.shelf-feature-action { font-size: 14px; font-weight: 550; color: #e7d6b7; }
+.shelf-feature-action span { display: inline-block; margin-left: 5px; color: #ffbe63; }
+.shelf-feature img { width: 100%; height: auto; border-radius: 5px; box-shadow: 0 0 0 1px #785633, 0 5px 16px #0009; }
+.shelf-feature:hover { border-color: #be8b53; }
+.shelf-feature:hover .shelf-feature-action { color: #fff4d3; }
+@media (prefers-reduced-motion:no-preference) {
+  .shelf-feature-action span { transition: transform .2s; }
+  .shelf-feature:hover .shelf-feature-action span { transform: translateX(4px); }
+}
+@media (max-width: 639px) {
+  .shelf-feature { display: flex; flex-direction: column-reverse; padding: 8px; background-size: cover; }
+  .shelf-feature-copy { padding: 18px 6px 8px; width: 100%; grid-template-columns: 1fr auto; align-items: center; }
+  .shelf-feature-kicker { display: none; }
+  .shelf-feature-title { font-size: clamp(20px,5.9vw,31px); margin: 0; }
+  .shelf-feature-action { font-size: clamp(11px,3.2vw,14px); }
+  .shelf-feature-action span { margin: 0; }
 }

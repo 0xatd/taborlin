@@ -31,7 +31,7 @@ type Company = {
 };
 
 /**
- * Previous companies, in visual order. Logos live in public/logos/.
+ * Commercial experience, in visual order. Logos live in public/logos/.
  * The .logo-item CSS in globals.css re-colors any source to the same
  * muted off-white, so source color does not matter when the background
  * is transparent. Esri is slightly taller so the horizontal lockup
@@ -39,6 +39,7 @@ type Company = {
  */
 const companies: Company[] = [
   { name: 'Esri', logo: '/logos/esri.svg', itemClassName: 'logo-item-esri' },
+  { name: 'AccuWeather', logo: '/logos/accuweather.svg', itemClassName: 'logo-item-accuweather' },
   { name: 'DTN', logo: '/logos/dtn.svg' },
   { name: 'WeatherXM', logo: '/logos/weatherxm.png' },
   { name: 'Spireon', logo: '/logos/spireon.png' },
@@ -97,7 +98,7 @@ export default function LogoStrip() {
     <section className="pb-20 sm:pb-24">
       <div className="max-w-4xl mx-auto px-6 mb-8 text-center">
         <p className="text-xs text-[#c3c9d5] uppercase tracking-widest">
-          Previously at
+          Commercial experience across
         </p>
       </div>
       {/*
@@ -108,7 +109,7 @@ export default function LogoStrip() {
 
         Each copy is its own row with an end gap equal to the item gap,
         so translating the track by exactly half its width lands on the
-        same seam and the six-item loop does not jump.
+        same seam and the logo loop does not jump.
       */}
       <div className="marquee-mask">
         <div className="marquee-track flex w-max">

@@ -63,6 +63,19 @@ export default function Bookshelf() {
     }
     setPanel(next);
   }
+  function showOnShelf(book: Book) {
+    const target = document.querySelector<HTMLButtonElement>('[data-volume="' + bookKey(book) + '"]');
+    if (!target) return;
+    // Dismiss results and details in one step, retaining Back to search.
+    window.history.replaceState(null, '', location.pathname + location.search);
+    setPanel(null);
+    requestAnimationFrame(() => {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      target.dataset.located = '';
+      target.addEventListener('blur', () => delete target.dataset.located, { once: true });
+    });
+  }
   function close() {
     if (window.history.state?.shelfPanel) {
       window.history.back();
@@ -103,7 +116,7 @@ export default function Bookshelf() {
           {panel === 'find' ? (
             <ShelfIndex open={select} query={search} setQuery={setSearch} />
           ) : (
-            <Details book={panel} open={select} />
+            <Details book={panel} open={select} showOnShelf={showOnShelf} />
           )}
         </Dialog>
       )}

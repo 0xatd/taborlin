@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Spectacles } from './Artwork';
+import type { CSSProperties, ReactNode } from 'react';
+import { fiction as f } from './fiction';
 import { Cover } from './Book';
 import { bookKey, type Book } from './library';
 import { edition, landscapePosition } from './editions';
 import { shelf } from './shelves';
-import { Sign } from './Sign';
+import { Sign, type lamps } from './Sign';
 
 type PickBook = (book: Book) => void;
 type Style = CSSProperties & Record<'--cloth' | '--foil' | '--height' | '--width', string>;
@@ -13,23 +13,19 @@ const palette = ['#15504d', '#e5bc81', '#20395b', '#9d2f19', '#d3962e', '#194053
 type Print = { panel: number; part: number; total: number };
 function Painting({ print, flat }: { print: Print; flat?: boolean }) {
   const { panel, part, total } = print;
-  // Every physical spine is a window into a single panel of the 3 by 3 painting.
+  // Every physical spine is a window into one landscape in the illustration sheets.
   const style: CSSProperties = {
-    backgroundPosition: landscapePosition(panel),
+    backgroundPosition:
+      panel >= 9
+        ? ((panel - 9) % 2) * 100 + '% ' + (panel < 11 ? 0 : 100) + '%'
+        : landscapePosition(panel),
     ...(flat
       ? { height: total * 100 + '%', top: -part * 100 + '%' }
       : { width: total * 100 + '%', left: -part * 100 + '%' }),
   };
   return (
     <div className="paint-window" aria-hidden="true">
-      <div className="landscape" style={style} />
-    </div>
-  );
-}
-function Plate({ children }: { children: string }) {
-  return (
-    <div className="plate" aria-hidden="true">
-      {children}
+      <div className={panel >= 9 ? 'landscape epics' : 'landscape'} style={style} />
     </div>
   );
 }
@@ -63,6 +59,10 @@ const sets: Record<string, { colors: string[]; stamp: string }> = {
     colors: ['#324938', '#81512b', '#204034', '#633722'],
     stamp: 'M12 21C1 11 9 6 21 3C19 12 22 19 12 21ZM4 23L17 8M11 16L17 14M13 12L14 8',
   },
+  'The Stormlight Archive': {
+    colors: ['#294459', '#154360', '#814327', '#502748', '#1e4551'],
+    stamp: 'M12 1L15 8L22 6L17 12L22 18L15 16L12 23L9 16L2 18L7 12L2 6L9 8Z M12 6V18',
+  },
   'The Kingkiller Chronicle': {
     colors: ['#3f502a', '#824321', '#214350', '#67402c'],
     stamp: 'M4 3H20V12H16V15H12V18H8V21H4ZM8 3V18M12 3V15M16 3V12M2 7H22',
@@ -78,7 +78,17 @@ function label(book: Book) {
   return 'Open ' + book.title;
 }
 
-function Spine({ book, open, flat, print }: { book: Book; open: PickBook; flat?: boolean; print?: Print }) {
+function Spine({
+  book,
+  open,
+  flat,
+  print,
+}: {
+  book: Book;
+  open: PickBook;
+  flat?: boolean;
+  print?: Print;
+}) {
   const set = book.series && Object.hasOwn(sets, book.series) ? sets[book.series] : undefined;
   const index = (book.position || 1) - 1;
   const house = edition(book)?.house;
@@ -149,6 +159,41 @@ function Spine({ book, open, flat, print }: { book: Book; open: PickBook; flat?:
   );
 }
 
+// Plaques belong to the books they identify. A row can also hold unlabelled singles.
+function Volumes({ label, children }: { label?: string; children: ReactNode }) {
+  return (
+    <div className="volumes" role={label ? 'group' : undefined} aria-label={label}>
+      {children}
+      {label && (
+        <div className="plate" aria-hidden="true">
+          {label}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Each sign occupies space in the same flex layout as the books. On phones
+// it stays with its own half of the shelf, even as the two halves stack.
+function Bay({
+  name,
+  label,
+  lamp,
+  children,
+}: {
+  name: string;
+  label?: string;
+  lamp?: keyof typeof lamps;
+  children: ReactNode;
+}) {
+  return (
+    <div className={'bay ' + name}>
+      <Volumes label={label}>{children}</Volumes>
+      {lamp && <Sign place={lamp} />}
+    </div>
+  );
+}
+
 export function Bookcase({ open }: { open: PickBook }) {
   const {
     westeros,
@@ -158,10 +203,8 @@ export function Bookcase({ open }: { open: PickBook }) {
     rising,
     winds,
     hobbit,
-    rings,
     wheel,
     classics,
-    gatsby,
     jungle,
     carl,
     law,
@@ -169,16 +212,6 @@ export function Bookcase({ open }: { open: PickBook }) {
     wolves,
     knights,
   } = shelf;
-  const cabinet = useRef<HTMLElement>(null);
-  const [compactShelf, setCompactShelf] = useState(false);
-  useEffect(() => {
-    if (!cabinet.current) return;
-    // Keep Hogwarts on the fourth plank in both the single and double column layouts.
-    const observer = new ResizeObserver(([entry]) => setCompactShelf(entry.contentRect.width < 825));
-    observer.observe(cabinet.current);
-    return () => observer.disconnect();
-  }, []);
-
   function face(book: Book) {
     return (
       <button
@@ -207,99 +240,155 @@ export function Bookcase({ open }: { open: PickBook }) {
       />
     ));
   }
-  function pile(group: Book[], panel?: number, glasses = false) {
-    if (!group.length) return null;
+  function pile(group: Book[], panel?: number, extra?: Book) {
     return (
       <div className="flat-pile">
-        {glasses && <Spectacles />}
         {panel !== undefined
           ? art(group, panel, true)
           : group.map((book) => <Spine key={bookKey(book)} book={book} open={open} flat />)}
+        {extra && <Spine book={extra} open={open} flat />}
       </div>
     );
   }
-  const wizardShelf = (
-    <div className="ledge wizard potter" role="group" aria-label="Harry Potter">
-      {harry.slice(0, 1).map(face)}
-      {art(harry.slice(1), 0)}
-      <Plate>Harry Potter · Hogwarts</Plate>
-    </div>
-  );
   return (
-    <>
-      <section ref={cabinet} className="cabinet showcase" aria-label="Top shelves">
-        <div className="book-row row-0 west" role="group" aria-label="Westeros">
-          <Sign />
+    <section className="cabinet" aria-label="Bookshelves">
+      <div className="plank">
+        <Bay name="west" label="Westeros" lamp="west">
           {face(westeros[0])}
-          {pile(westeros.slice(1), 2)}
+          {pile(westeros.slice(1), 2, f.fire[0])}
           {face(knight)}
-        </div>
-        <div className="book-row legends" role="group" aria-label="The Name of the Wind">
+        </Bay>
+        <Bay name="legends" label="The Kingkiller Chronicle">
           {face(winds[0])}
-          {pile(winds.slice(1), 7, true)}
-        </div>
-        <div className="book-row row-2 red-rising" role="group" aria-label="Red Rising">
+          {pile(winds.slice(1), 7)}
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="red-rising" label="Red Rising">
           {art(rising.slice(0, -1), 1)}
           {face(rising.at(-1)!)}
-        </div>
-        {compactShelf && <div className="phone-wizard additional">{wizardShelf}</div>}
-        <div className="book-row row-3" role="group" aria-label="The Hobbit and The Lord of the Rings">
-          {face(hobbit)}
-          {pile(rings)}
-        </div>
-      </section>
-      <section className="additional" aria-label="Bookshelves">
-        <div className="ledge wheel" role="group" aria-label="The Wheel of Time, books 1 to 7">
+        </Bay>
+        <Bay name="journeys">{[hobbit, ...journeys, ...f.snow].map(face)}</Bay>
+      </div>
+      <div className="plank">
+        <Bay name="wheel" label="The Wheel of Time · 1–7" lamp="wheel">
           {face(wheel[0])}
           {art(wheel.slice(1, 7), 3)}
-          <Plate>The Wheel of Time · 1–7</Plate>
-        </div>
-        <div className="ledge wheel" role="group" aria-label="The Wheel of Time, books 8 to 14">
-          {pile(wheel.slice(7, 11))}
-          {wheel.slice(11, -1).map(spine)}
-          {face(wheel.at(-1)!)}
-          <Plate>The Wheel of Time · 8–14</Plate>
-        </div>
-        {!compactShelf && wizardShelf}
-        <div className="ledge journeys" role="group" aria-label="Dune and Ender’s Game">
-          {journeys.map(face)}
-          <Plate>Dune · Ender’s Game</Plate>
-        </div>
-        <div className="ledge classic-set" role="group" aria-label="Classics and legends">
-          {classics.map(face)}
-          {face(gatsby)}
-          <Plate>Classics &amp; legends</Plate>
-        </div>
-        <div className="ledge crawler" role="group" aria-label="Dungeon Crawler Carl">
+        </Bay>
+        <Bay name="wheel" label="The Wheel of Time · 8–14">
+          {art(wheel.slice(7, 13), 9)}
+          {face(wheel[13])}
+        </Bay>
+      </div>
+      <div className="plank sanderson" role="group" aria-label="Brandon Sanderson">
+        <Bay name="stormlight" label="The Stormlight Archive">
+          {face(f.stormlight[0])}
+          {pile(f.stormlight.slice(1))}
+        </Bay>
+        <Bay name="mistborn" label="Mistborn · Era One">
+          {f.mistborn.map(face)}
+        </Bay>
+        <Bay name="reckoners" label="The Reckoners">
+          {f.reckoners.map(face)}
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="wizard potter" label="Harry Potter">
+          {face(harry[0])}
+          {art(harry.slice(1), 0)}
+        </Bay>
+        <Bay name="crawler" label="Dungeon Crawler Carl">
           {face(carl[0])}
           {art(carl.slice(1), 6)}
-          <Plate>Dungeon Crawler Carl</Plate>
-        </div>
-        <div className="shelf-trio">
-          <div className="ledge" role="group" aria-label="Joe Abercrombie">
-            {law.map(face)}
-            <Plate>Joe Abercrombie · The First Law</Plate>
-          </div>
-          <div className="ledge tarzan" role="group" aria-label="Tarzan">
-            {face(jungle[0])}
-            {art(jungle.slice(1, 6), 5)}
-            {pile(jungle.slice(6))}
-            <Plate>Tarzan</Plate>
-          </div>
-          <div className="ledge" role="group" aria-label="Anthony Ryan">
-            {raven.map(face)}
-            <Plate>Anthony Ryan · Raven’s Shadow</Plate>
-          </div>
-        </div>
-        <div className="ledge wolves" role="group" aria-label="Space Wolf">
-          {wolves.map(face)}
-          <Plate>William King · Space Wolf</Plate>
-        </div>
-        <div className="ledge" role="group" aria-label="Grey Knights">
-          {knights.map(face)}
-          <Plate>Ben Counter · Grey Knights</Plate>
-        </div>
-      </section>
-    </>
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="classic-set">{classics.map(face)}</Bay>
+        <Bay name="tarzan" label="Tarzan">
+          {face(jungle[0])}
+          {art(jungle.slice(1, 6), 5)}
+          {pile(jungle.slice(6))}
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="law" label="Joe Abercrombie">
+          {face(law[0])}
+          {law.slice(1, 3).map(spine)}
+          {pile(law.slice(3))}
+          {face(f.devils[0])}
+        </Bay>
+        <Bay name="raven" label="Anthony Ryan">
+          {raven.map(face)}
+          {f.blade.map(spine)}
+        </Bay>
+      </div>
+      <div className="plank warhammer" role="group" aria-label="Warhammer">
+        <Bay name="wolves" label="Warhammer" lamp="warhammer">
+          {face(wolves[0])}
+          {art(wolves.slice(1), 10)}
+          {face(f.lion[0])}
+        </Bay>
+        <Bay name="knights" label="Warhammer">
+          {[...knights, ...f.slayer].map(face)}
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="thieves">
+          <Volumes label="Gentleman Bastards">{art(f.locke, 8)}</Volumes>
+          <Volumes label="Farseer">
+            {face(f.farseer[0])}
+            {f.farseer.slice(1).map(spine)}
+          </Volumes>
+        </Bay>
+        <Bay name="kings">
+          <Volumes label="Tad Williams">
+            {face(f.dragonbone[0])}
+            {f.dragonbone.slice(1).map(spine)}
+          </Volumes>
+          <Volumes label="Night Angel">
+            {face(f.nightAngel[0])}
+            {f.nightAngel.slice(1).map(spine)}
+          </Volumes>
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="north" label="John Gwynne">
+          {face(f.faithful[0])}
+          {f.faithful.slice(1).map(spine)}
+          {f.bone.map(spine)}
+          {art(f.bloodsworn, 12)}
+        </Bay>
+        <Bay name="prism" label="Lightbringer">
+          {f.lightbringer.map(face)}
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="disc" lamp="discworld">
+          <Volumes label="Discworld">{art(f.discworld, 11)}</Volumes>
+          {face(f.lattes[0])}
+        </Bay>
+        <Bay name="band">
+          <Volumes label="The Witcher">{f.witcher.map(face)}</Volumes>
+          <Volumes label="The Band">{f.band.map(face)}</Volumes>
+        </Bay>
+      </div>
+      <div className="plank">
+        <Bay name="mercenaries">
+          <Volumes label="Malazan">
+            {face(f.malazan[0])}
+            {spine(f.malazan[1])}
+          </Volumes>
+          <Volumes label="The Black Company">
+            {face(f.company[0])}
+            {spine(f.company[1])}
+          </Volumes>
+          {face(f.gunslinger[0])}
+          {spine(f.prince[0])}
+        </Bay>
+        <Bay name="empires">
+          {[...f.poppy, ...f.grace, ...f.jasmine, ...f.gunmetal, ...f.giants].map(face)}
+        </Bay>
+      </div>
+    </section>
   );
 }
