@@ -5,6 +5,24 @@ const POINTS = 1440 * 721;
 const ROOT = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com';
 type Forecast = { run: number; bytes: Uint8Array<ArrayBuffer> };
 const inFlight = new Map<number, Promise<Forecast>>();
+// The ambient homepage background only needs a 1 degree view of the same
+// forecast: every 4th row and column, 1/16th of the full 0.25 degree grid.
+const AMBIENT_STEP = 4;
+
+function coarsen(bytes: Uint8Array, step: number) {
+  const width = 1440 / step;
+  const height = 720 / step + 1;
+  const out = new Uint8Array(width * height * 2);
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const src = 2 * (1440 * (j * step) + i * step);
+      const dst = 2 * (width * j + i);
+      out[dst] = bytes[src];
+      out[dst + 1] = bytes[src + 1];
+    }
+  }
+  return out;
+}
 
 async function download(run: number, valid: number): Promise<Forecast> {
   const iso = new Date(run).toISOString();
@@ -83,7 +101,12 @@ async function forecast(valid: number, now: number) {
 }
 
 export async function GET(request: Request) {
-  const hour = Number(new URL(request.url).searchParams.get('hour') ?? 0);
+  const params = new URL(request.url).searchParams;
+  const hour = Number(params.get('hour') ?? 0);
+  const detail = params.get('detail') ?? 'full';
+  if (detail !== 'full' && detail !== 'ambient') {
+    return new Response('Select full or ambient detail.', { status: 400 });
+  }
   if (!Number.isInteger(hour) || hour < 0 || hour > 24 || hour % 3) {
     return new Response('Select a 3-hour step from 0 to 24.', { status: 400 });
   }
@@ -95,12 +118,17 @@ export async function GET(request: Request) {
     inFlight.set(valid, pending);
   }
   try {
-    const { run, bytes } = await pending;
+    const { run, bytes: full } = await pending;
+    const bytes = detail === 'ambient' ? coarsen(full, AMBIENT_STEP) : full;
     const ttl = Math.max(1, Math.floor((HOUR - (now % HOUR)) / 1000));
     return new Response(bytes, {
       headers: {
         'Content-Type': 'application/octet-stream',
-        'Cache-Control': `public, max-age=${Math.min(300, ttl)}, s-maxage=${ttl}`,
+        // Browsers revalidate after five minutes; the CDN keeps serving the
+        // hourly forecast and refreshes stale copies in the background.
+        'Cache-Control': `public, max-age=${Math.min(300, ttl)}, s-maxage=${ttl}, stale-while-revalidate=86400`,
+        'CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=86400`,
+        'Vercel-CDN-Cache-Control': `public, s-maxage=${ttl}, stale-while-revalidate=86400`,
         'X-Wind-Valid': new Date(valid).toISOString(),
         'X-Wind-Run': new Date(run).toISOString(),
       },

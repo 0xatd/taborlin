@@ -256,10 +256,19 @@ html {
   pointer-events: none;
   position: absolute;
   inset: 0;
-  /* Even scrim so the ambient field stays behind the type. The right
-     side used to fall off to ~20% and let bright particles sit under copy. */
+  /* Light side fade: darker behind the left text column, opening up to the
+     right so the wind field and map stay clearly visible. */
   background:
-    linear-gradient(180deg, rgb(6 6 11 / 88%) 0%, rgb(6 6 11 / 72%) 46%, rgb(6 6 11 / 90%) 100%);
+    linear-gradient(90deg, rgb(4 7 20 / 66%) 0%, rgb(4 9 20 / 40%) 62%, rgb(3 8 23 / 22%) 100%),
+    linear-gradient(0deg, rgb(4 6 18 / 45%) 0%, transparent 65%);
+}
+@media (max-width: 767px) {
+  /* On phones the copy spans the full width, so keep a slightly firmer,
+     even tint for readability while still showing the wind. */
+  .wind-shade {
+    background:
+      linear-gradient(180deg, rgb(4 7 20 / 58%) 0%, rgb(4 9 20 / 46%) 50%, rgb(3 8 23 / 56%) 100%);
+  }
 }
 .wind-mode-enabled main :is(h2, h3, p) {
   text-shadow: 0 1px 10px #030716d0;
