@@ -74,12 +74,22 @@ export type EnergyHub = {
 };
 
 export const isoRegions: IsoRegion[] = [
-  { id: 'pjm', name: 'PJM', lat: 40.15, lon: -78.4, cityIds: ['phl'], basePeakMw: 138000 },
-  { id: 'ercot', name: 'ERCOT', lat: 31.4, lon: -99.1, cityIds: ['dfw', 'iah'], basePeakMw: 74200 },
-  { id: 'isone', name: 'ISO-NE', lat: 44.1, lon: -72.9, cityIds: ['bos'], basePeakMw: 21800 },
-  { id: 'caiso', name: 'CAISO', lat: 36.8, lon: -119.8, cityIds: ['sac'], basePeakMw: 41200 },
-  { id: 'miso', name: 'MISO', lat: 41.6, lon: -90.4, cityIds: ['ord', 'msp'], basePeakMw: 109500 },
+  { id: 'pjm', name: 'PJM', lat: 40.15, lon: -78.4, cityIds: ['phl'], basePeakMw: 150670 },
+  { id: 'ercot', name: 'ERCOT', lat: 31.4, lon: -99.1, cityIds: ['dfw', 'iah'], basePeakMw: 72236 },
+  { id: 'isone', name: 'ISO-NE', lat: 44.1, lon: -72.9, cityIds: ['bos'], basePeakMw: 25980 },
+  { id: 'caiso', name: 'CAISO', lat: 36.8, lon: -119.8, cityIds: ['sac'], basePeakMw: 46310 },
+  { id: 'miso', name: 'MISO', lat: 41.6, lon: -90.4, cityIds: ['ord', 'msp'], basePeakMw: 116143 },
 ];
+
+export function isoIdForControlArea(name: string) {
+  const value = name.toUpperCase();
+  if (value.includes('PJM')) return 'pjm';
+  if (value.includes('TEXAS') || value.includes('ERCOT')) return 'ercot';
+  if (value.includes('NEW ENGLAND')) return 'isone';
+  if (value.includes('CALIFORNIA INDEPENDENT')) return 'caiso';
+  if (value.includes('MIDCONTINENT')) return 'miso';
+  return null;
+}
 
 export const energyHubs: EnergyHub[] = [
   { id: 'pjm-east', name: 'PJM East', kind: 'power', unit: '$/MWh', lat: 39.29, lon: -76.61, basePrice: 48, cityIds: ['phl'], isoId: 'pjm' },
@@ -184,10 +194,11 @@ export function summarizeIso(region: IsoRegion, cities: CityReading[]) {
   const members = cities.filter((city) => region.cityIds.includes(city.id));
   const anomaly =
     members.reduce((sum, city) => {
-      const signed = city.kind === 'HDD' ? city.vsNormal : -city.vsNormal;
+      const pct = city.normalIndex ? (city.vsNormal / city.normalIndex) * 100 : 0;
+      const signed = city.kind === 'HDD' ? pct : -pct;
       return sum + signed;
     }, 0) / Math.max(1, members.length);
-  const stressPct = round1(anomaly * 1.15);
+  const stressPct = round1(anomaly * 0.65);
   const peakMw = Math.round(region.basePeakMw * (1 + stressPct / 100));
   const tone: Tone = Math.abs(stressPct) < 3 ? 'near' : stressPct > 0 ? 'colder' : 'warmer';
   return {

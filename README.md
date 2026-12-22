@@ -39,7 +39,7 @@ access for live data.
 
 ## Bookshelf
 
-A small framed topographic print on the second shelf opens the gallery at `/maps`. That page keeps the existing wind explorer in one tab and adds a WebGL sandbox in the other. The sandbox layers CME city HDD/CDD marks, ISO load stress, and illustrative power and gas hub prices. Forecasts come from Open-Meteo, with a National Weather Service fallback. Exchange figures stay labeled as illustrative unless a live feed is added later.
+A small framed topographic print on the second shelf opens the gallery at `/maps`. That page keeps the existing wind explorer in one tab and adds a WebGL sandbox in the other. The sandbox layers CME city HDD/CDD marks, HIFLD ISO control-area polygons, optional utility territories, and illustrative power and gas hub prices. Forecasts come from Open-Meteo, with a National Weather Service fallback. Exchange figures stay labeled as illustrative unless a live feed is added later.
 
 The homepage footer links to the read-only shelf at `/bookshelf`. Each volume
 has a shareable fragment such as `/bookshelf#the-hobbit`. Edit the public
