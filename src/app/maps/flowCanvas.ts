@@ -1,18 +1,16 @@
-export type FlowKind = 'tx' | 'gas' | 'renew';
-
 export type FlowLine = {
   id: string;
-  kind: FlowKind;
   coords: [number, number][];
   congestion: number;
+  speed: number;
 };
 
 type ScreenPoint = { x: number; y: number };
 
 type ScreenLine = {
   id: string;
-  kind: FlowKind;
   congestion: number;
+  speed: number;
   points: ScreenPoint[];
   lengths: number[];
   total: number;
@@ -21,7 +19,6 @@ type ScreenLine = {
 type Particle = {
   line: number;
   t: number;
-  speed: number;
   prev?: ScreenPoint;
 };
 
@@ -29,13 +26,8 @@ type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
 };
 
-const PALETTE: Record<FlowKind, [number, number, number]> = {
-  tx: [94, 231, 255],
-  gas: [245, 184, 92],
-  renew: [52, 211, 153],
-};
-
-const CONGESTED: [number, number, number] = [251, 113, 133];
+const CYAN: [number, number, number] = [94, 231, 255];
+const WARM: [number, number, number] = [251, 146, 90];
 
 function mix(a: [number, number, number], b: [number, number, number], t: number) {
   return [
@@ -81,12 +73,13 @@ export class FlowCanvas {
   private lines: FlowLine[] = [];
   private screen: ScreenLine[] = [];
   private particles: Particle[] = [];
-  private visible: Record<FlowKind, boolean> = { tx: true, gas: true, renew: true };
   private frame = 0;
   private running = false;
+  private interacting = false;
   private reduceMotion = false;
   private width = 0;
   private height = 0;
+  private dpr = 1;
 
   constructor(canvas: HTMLCanvasElement, map: Projector) {
     const ctx = canvas.getContext('2d');
@@ -103,44 +96,71 @@ export class FlowCanvas {
     this.seed();
   }
 
-  setVisible(visible: Record<FlowKind, boolean>) {
-    this.visible = visible;
-    this.seed();
-  }
-
-  setCongestion(values: Map<string, number>) {
+  setFlow(values: Map<string, { congestion: number; speed: number }>) {
     for (const line of this.lines) {
       const next = values.get(line.id);
-      if (next !== undefined) line.congestion = next;
+      if (!next) continue;
+      line.congestion = next.congestion;
+      line.speed = next.speed;
     }
     for (const line of this.screen) {
       const next = values.get(line.id);
-      if (next !== undefined) line.congestion = next;
+      if (!next) continue;
+      line.congestion = next.congestion;
+      line.speed = next.speed;
     }
   }
 
   resize() {
     const parent = this.canvas.parentElement;
-    const width = parent?.clientWidth ?? this.canvas.clientWidth;
-    const height = parent?.clientHeight ?? this.canvas.clientHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = parent?.clientWidth || this.canvas.clientWidth || 1;
+    const height = parent?.clientHeight || this.canvas.clientHeight || 1;
+    const dpr = window.devicePixelRatio || 1;
     this.width = width;
     this.height = height;
+    this.dpr = dpr;
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
-    this.canvas.style.width = width + 'px';
-    this.canvas.style.height = height + 'px';
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.clear();
     this.reproject();
+    this.draw(false);
   }
 
   reproject() {
     this.screen = this.lines.map((line) => {
       const points = line.coords.map((coord) => this.map.project(coord));
       const { lengths, total } = pathLength(points);
-      return { id: line.id, kind: line.kind, congestion: line.congestion, points, lengths, total };
+      return {
+        id: line.id,
+        congestion: line.congestion,
+        speed: line.speed,
+        points,
+        lengths,
+        total,
+      };
     });
     if (this.particles.some((particle) => particle.line >= this.screen.length)) this.seed();
+  }
+
+  clear() {
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx.clearRect(0, 0, this.width, this.height);
+    for (const particle of this.particles) particle.prev = undefined;
+  }
+
+  setInteracting(interacting: boolean) {
+    this.interacting = interacting;
+    this.clear();
+    this.reproject();
+    this.draw(false);
+  }
+
+  syncFromMap() {
+    this.reproject();
+    if (!this.interacting) return;
+    this.clear();
+    this.draw(false);
   }
 
   start() {
@@ -148,7 +168,7 @@ export class FlowCanvas {
     this.running = true;
     const tick = () => {
       if (!this.running) return;
-      this.draw();
+      if (!this.interacting) this.draw(true);
       this.frame = requestAnimationFrame(tick);
     };
     this.frame = requestAnimationFrame(tick);
@@ -162,56 +182,60 @@ export class FlowCanvas {
   private seed() {
     const particles: Particle[] = [];
     this.screen.forEach((line, index) => {
-      if (!this.visible[line.kind] || line.points.length < 2 || line.total < 8) return;
-      const count = line.kind === 'tx' ? (line.total > 40 ? 2 : 1) : 3;
+      if (line.points.length < 2 || line.total < 8) return;
+      const count = line.total > 40 ? 2 : 1;
       for (let i = 0; i < count; i += 1) {
         particles.push({
           line: index,
           t: (i + Math.random()) / count,
-          speed: line.kind === 'gas' ? 0.0018 : line.kind === 'renew' ? 0.0022 : 0.0026,
         });
       }
     });
-    this.particles = particles.slice(0, 1400);
+    this.particles = particles.slice(0, 1200);
   }
 
-  private draw() {
+  private draw(advance: boolean) {
     const ctx = this.ctx;
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = this.reduceMotion ? 'rgba(0,0,0,1)' : 'rgba(0,0,0,0.08)';
-    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.interacting || this.reduceMotion || !advance) {
+      ctx.clearRect(0, 0, this.width, this.height);
+    } else {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,0.1)';
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
     ctx.globalCompositeOperation = 'lighter';
 
     for (const particle of this.particles) {
       const line = this.screen[particle.line];
-      if (!line || !this.visible[line.kind] || line.total < 8) continue;
-      if (!this.reduceMotion) {
-        particle.t += particle.speed * (1 + line.congestion * 0.35);
+      if (!line || line.total < 8) continue;
+      if (advance && !this.reduceMotion && !this.interacting) {
+        particle.t += line.speed;
         if (particle.t > 1) {
           particle.t -= 1;
           particle.prev = undefined;
         }
       }
       const point = pointAt(line, particle.t);
-      const color = mix(PALETTE[line.kind], CONGESTED, Math.max(0, line.congestion - 0.18) / 0.82);
-      if (particle.prev) {
+      const color = mix(CYAN, WARM, Math.max(0, line.congestion - 0.12) / 0.88);
+      if (particle.prev && !this.interacting) {
         ctx.beginPath();
-        ctx.strokeStyle = rgba(color, 0.28 + line.congestion * 0.18);
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = rgba(color, 0.26 + line.congestion * 0.2);
+        ctx.lineWidth = 1.5;
         ctx.lineCap = 'round';
         ctx.moveTo(particle.prev.x, particle.prev.y);
         ctx.lineTo(point.x, point.y);
         ctx.stroke();
       }
       ctx.beginPath();
-      ctx.fillStyle = rgba(color, 0.22 + line.congestion * 0.1);
-      ctx.arc(point.x, point.y, 2.6, 0, Math.PI * 2);
+      ctx.fillStyle = rgba(color, 0.2 + line.congestion * 0.12);
+      ctx.arc(point.x, point.y, 2.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
       ctx.fillStyle = rgba(color, 0.95);
-      ctx.arc(point.x, point.y, 0.9, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, 0.85, 0, Math.PI * 2);
       ctx.fill();
-      particle.prev = point;
+      particle.prev = this.interacting ? undefined : point;
     }
     ctx.globalCompositeOperation = 'source-over';
   }

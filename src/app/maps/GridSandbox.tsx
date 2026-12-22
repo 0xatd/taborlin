@@ -2,39 +2,21 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { degreeCities } from './cities';
 import { editorialBasemap } from './basemap';
 import { FlowCanvas, type FlowLine } from './flowCanvas';
+import { fuelColor, fuelLabel } from './plants';
 import {
-  corridorCongestion,
-  daysFromTemps,
-  energyHubs,
-  gasCorridors,
-  hubStoryPrice,
+  dollarsPerSecForIso,
+  formatDollars,
+  isoForPoint,
   isoIdForControlArea,
   isoRegions,
-  isoStoryStress,
-  renewableClusters,
-  storyHubIds,
-  summarizeCity,
-  summarizeHub,
+  particleSpeed,
+  plantReadings,
+  stressForIso,
   summarizeIso,
-  transmissionRegion,
-  type CityReading,
-  type Day,
-  type Horizon,
   type Scenario,
 } from './sandbox';
-
-type Payload = {
-  source?: string;
-  attribution?: string;
-  error?: string;
-  cities: {
-    id: string;
-    days?: { date: string; tmax: number; tmin: number }[];
-  }[];
-};
 
 type Geometry = {
   type?: string;
@@ -52,25 +34,12 @@ type FeatureCollection = {
   }[];
 };
 
-type LayerState = {
-  weather: boolean;
-  load: boolean;
-  prices: boolean;
-  utilities: boolean;
-  transmission: boolean;
-  gas: boolean;
-  renewables: boolean;
-};
-
 type Selection =
-  | { kind: 'city'; id: string }
+  | { kind: 'plant'; id: string }
   | { kind: 'iso'; id: string }
   | { kind: 'area'; id: string }
   | { kind: 'utility'; id: string }
-  | { kind: 'hub'; id: string }
-  | { kind: 'line'; id: string }
-  | { kind: 'gas'; id: string }
-  | { kind: 'renew'; id: string };
+  | { kind: 'line'; id: string };
 
 type MarkerHandle = { remove: () => void };
 
@@ -84,7 +53,6 @@ type MapApi = {
   addLayer: (layer: Record<string, unknown>) => void;
   getLayer: (id: string) => unknown;
   setLayoutProperty: (id: string, name: string, value: string) => void;
-  moveLayer: (id: string) => void;
   setPaintProperty: (id: string, name: string, value: unknown) => void;
   setFeatureState: (feature: { source: string; id: string | number }, state: Record<string, unknown>) => void;
   queryRenderedFeatures: (
@@ -100,34 +68,14 @@ type MapEvent = {
   features?: { id?: string | number; properties?: Record<string, string | number | null> }[];
 };
 
-const horizons: { id: Horizon; label: string }[] = [
-  { id: 1, label: '24h' },
-  { id: 7, label: '7d' },
-  { id: 14, label: '14d' },
-];
-
 const scenarios: { id: Scenario; label: string }[] = [
-  { id: 'live', label: 'Live / Normal' },
+  { id: 'live', label: 'Normal Day' },
   { id: 'northeast', label: 'Northeast Cold Snap' },
   { id: 'texas', label: 'Texas Heat Dome' },
 ];
 
-function formatPct(value: number) {
-  const sign = value > 0 ? '+' : '';
-  return sign + value.toFixed(1) + '%';
-}
-
 function hourLabel(hour: number) {
   return hour <= 0 ? 'Now' : '+' + hour + 'h';
-}
-
-function markerButton(label: string, className: string, detail: string) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.setAttribute('aria-label', label);
-  button.innerHTML = detail;
-  return button;
 }
 
 function stressFill(stress: number) {
@@ -163,8 +111,8 @@ function pathLength(coords: [number, number][]) {
   return total;
 }
 
-function congestionColor(low: string, mid: string, high: string) {
-  return ['interpolate', ['linear'], ['get', 'congestion'], 0, low, 0.45, mid, 1, high];
+function nodeSize(mw: number) {
+  return Math.round(8 + Math.sqrt(Math.max(mw, 200)) * 0.16);
 }
 
 export function GridSandbox() {
@@ -174,10 +122,7 @@ export function GridSandbox() {
   const flowRef = useRef<FlowCanvas | null>(null);
   const markersRef = useRef<MarkerHandle[]>([]);
   const hoverRef = useRef<{ source: string; id: string | number } | null>(null);
-  const utilitiesOn = useRef(false);
-  const overlayOn = useRef({ transmission: true, gas: true, renewables: true });
-  const [payload, setPayload] = useState<Payload | null>(null);
-  const [failed, setFailed] = useState(false);
+  const utilitiesOn = useRef(true);
   const [areas, setAreas] = useState<FeatureCollection | null>(null);
   const [utilities, setUtilities] = useState<FeatureCollection | null>(null);
   const [lines, setLines] = useState<FeatureCollection | null>(null);
@@ -189,29 +134,16 @@ export function GridSandbox() {
   const [linesLoading, setLinesLoading] = useState(true);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
-  const [horizon, setHorizon] = useState<Horizon>(14);
   const [hour, setHour] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [scenario, setScenario] = useState<Scenario>('live');
-  const [layers, setLayers] = useState<LayerState>({
-    weather: true,
-    load: true,
-    prices: true,
-    utilities: false,
-    transmission: true,
-    gas: true,
-    renewables: true,
-  });
+  const [generationOn, setGenerationOn] = useState(true);
+  const [utilitiesVisible, setUtilitiesVisible] = useState(true);
   const [selection, setSelection] = useState<Selection | null>(null);
 
   useEffect(() => {
-    utilitiesOn.current = layers.utilities;
-    overlayOn.current = {
-      transmission: layers.transmission,
-      gas: layers.gas,
-      renewables: layers.renewables,
-    };
-  }, [layers.gas, layers.renewables, layers.transmission, layers.utilities]);
+    utilitiesOn.current = utilitiesVisible;
+  }, [utilitiesVisible]);
 
   const markerLib = useRef<{
     Marker: new (options: { element: HTMLElement }) => {
@@ -221,17 +153,6 @@ export function GridSandbox() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/degree-days', { signal: controller.signal })
-      .then(async (response) => {
-        const data = (await response.json()) as Payload;
-        if (!controller.signal.aborted) {
-          setPayload(data);
-          setFailed(!response.ok);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
     fetch('/api/grid/control-areas', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Control areas unavailable');
@@ -288,13 +209,13 @@ export function GridSandbox() {
           container: mapNode.current,
           style: editorialBasemap as never,
           center: [-96.5, 38.2],
-          zoom: 3.72,
+          zoom: 3.48,
           attributionControl: { compact: true },
         });
         mapRef.current = map as unknown as MapApi;
         markerLib.current = maplibre as unknown as NonNullable<typeof markerLib.current>;
         map.on('load', () => {
-          map.setPadding({ top: 18, right: 18, bottom: 92, left: 18 });
+          map.setPadding({ top: 18, right: 310, bottom: 92, left: 28 });
           if (!cancelled) setMapReady(true);
         });
         map.on('error', (event) => {
@@ -331,43 +252,11 @@ export function GridSandbox() {
     return () => window.clearInterval(id);
   }, [playing]);
 
-  const cityDays = useMemo(() => {
-    const map = new Map<string, Day[]>();
-    for (const city of degreeCities) {
-      const raw = payload?.cities.find((item) => item.id === city.id)?.days ?? [];
-      map.set(city.id, daysFromTemps(city, raw));
-    }
-    return map;
-  }, [payload]);
-
-  const cities = useMemo(
-    () => degreeCities.map((city) => summarizeCity(city, cityDays.get(city.id) ?? [], horizon)),
-    [cityDays, horizon],
+  const flows = useMemo(
+    () => isoRegions.map((region) => summarizeIso(region, scenario, hour)),
+    [hour, scenario],
   );
-  const liveIsos = useMemo(() => isoRegions.map((region) => summarizeIso(region, cities)), [cities]);
-  const isos = useMemo(
-    () =>
-      liveIsos.map((iso) => {
-        const stressPct = isoStoryStress(iso.id, iso.stressPct, scenario, hour);
-        const peakMw = Math.round(iso.basePeakMw * (1 + stressPct / 100));
-        const tone = Math.abs(stressPct) < 3 ? 'near' : stressPct > 0 ? 'warmer' : 'colder';
-        return { ...iso, stressPct, peakMw, tone };
-      }),
-    [hour, liveIsos, scenario],
-  );
-  const liveHubs = useMemo(() => energyHubs.map((hub) => summarizeHub(hub, cities, liveIsos)), [cities, liveIsos]);
-  const hubs = useMemo(
-    () =>
-      liveHubs.map((hub) => {
-        const story = hubStoryPrice(hub, hub.price, hub.changePct, scenario, hour);
-        return { ...hub, ...story };
-      }),
-    [hour, liveHubs, scenario],
-  );
-  const storyHubs = useMemo(
-    () => hubs.filter((hub) => (storyHubIds as readonly string[]).includes(hub.id)),
-    [hubs],
-  );
+  const plants = useMemo(() => plantReadings(scenario, hour), [hour, scenario]);
 
   const controlAreas = useMemo(() => {
     if (!areas) return null;
@@ -376,33 +265,55 @@ export function GridSandbox() {
       features: areas.features.map((feature) => {
         const name = String(feature.properties.NAME ?? '');
         const isoId = isoIdForControlArea(name);
-        const iso = isoId ? isos.find((item) => item.id === isoId) : null;
-        const stress = iso?.stressPct ?? 0;
+        const iso = isoId ? flows.find((item) => item.id === isoId) : null;
+        const stress = iso?.stress ?? 0;
         return {
           ...feature,
           id: feature.properties.OBJECTID_1 ?? feature.id,
           properties: {
             ...feature.properties,
             isoId: isoId ?? '',
-            tone: iso?.tone ?? 'region',
             stress,
             fill: iso ? stressFill(stress) : '#243140',
           } as Record<string, string | number | null>,
         };
       }),
     };
-  }, [areas, isos]);
+  }, [areas, flows]);
 
   const utilityAreas = useMemo(() => {
     if (!utilities) return null;
     return {
       type: 'FeatureCollection' as const,
-      features: utilities.features.map((feature) => ({
-        ...feature,
-        id: feature.properties.OBJECTID_1 ?? feature.id,
-      })),
+      features: utilities.features.map((feature) => {
+        const state = String(feature.properties.STATE ?? '');
+        const glow =
+          state === 'TX'
+            ? stressForIso('ercot', flows)
+            : state === 'CA'
+              ? stressForIso('caiso', flows)
+              : state === 'NY'
+                ? stressForIso('nyiso', flows)
+                : ['ME', 'NH', 'VT', 'MA', 'CT', 'RI'].includes(state)
+                  ? stressForIso('isone', flows)
+                  : ['KS', 'OK', 'NE'].includes(state)
+                    ? stressForIso('spp', flows)
+                    : ['IL', 'IN', 'MI', 'WI', 'MN', 'IA', 'MO', 'AR', 'LA', 'MS'].includes(state)
+                      ? stressForIso('miso', flows)
+                      : ['PA', 'NJ', 'MD', 'DE', 'OH', 'WV', 'VA', 'KY', 'NC'].includes(state)
+                        ? stressForIso('pjm', flows)
+                        : 0.18;
+        return {
+          ...feature,
+          id: feature.properties.OBJECTID_1 ?? feature.id,
+          properties: {
+            ...feature.properties,
+            glow,
+          } as Record<string, string | number | null>,
+        };
+      }),
     };
-  }, [utilities]);
+  }, [flows, utilities]);
 
   const transmissionBase = useMemo(() => {
     if (!lines) return null;
@@ -423,58 +334,23 @@ export function GridSandbox() {
       features: transmissionBase.features.map((feature) => {
         const coords = lineCoords(feature.geometry);
         const [lon, lat] = midpoint(coords);
+        const isoId = isoForPoint(lon, lat);
         return {
           ...feature,
           properties: {
             ...feature.properties,
-            congestion: corridorCongestion(transmissionRegion(lon, lat), scenario, hour),
+            isoId,
+            congestion: stressForIso(isoId, flows),
+            dollars: dollarsPerSecForIso(isoId, flows),
           } as Record<string, string | number | null>,
         };
       }),
     };
-  }, [hour, scenario, transmissionBase]);
-
-  const gasLines = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: gasCorridors.map((corridor, index) => ({
-        type: 'Feature' as const,
-        id: index,
-        properties: {
-          id: corridor.id,
-          name: corridor.name,
-          from: corridor.from,
-          to: corridor.to,
-          congestion: corridorCongestion(corridor.region, scenario, hour),
-        },
-        geometry: { type: 'LineString', coordinates: corridor.coords },
-      })),
-    }),
-    [hour, scenario],
-  );
-
-  const renewableLines = useMemo(
-    () => ({
-      type: 'FeatureCollection' as const,
-      features: renewableClusters.map((cluster, index) => ({
-        type: 'Feature' as const,
-        id: index,
-        properties: {
-          id: cluster.id,
-          name: cluster.name,
-          kind: cluster.kind,
-          congestion: corridorCongestion(cluster.isoId === 'ercot' ? 'tx-ercot' : cluster.isoId === 'isone' ? 'tx-ne' : 'tx-other', scenario, hour),
-        },
-        geometry: { type: 'LineString', coordinates: cluster.feed },
-      })),
-    }),
-    [hour, scenario],
-  );
+  }, [flows, transmissionBase]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !controlAreas) return;
-
     const source = map.getSource('control-areas');
     if (source) {
       source.setData(controlAreas);
@@ -486,7 +362,7 @@ export function GridSandbox() {
         source: 'control-areas',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.34, 0.2],
+          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.28, 0.16],
         },
       });
       map.addLayer({
@@ -495,8 +371,8 @@ export function GridSandbox() {
         source: 'control-areas',
         paint: {
           'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#d7e3ee', '#8aa0b5'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.2, 0.55],
-          'line-opacity': 0.55,
+          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.2, 0.6],
+          'line-opacity': 0.6,
         },
       });
       const clearHover = () => {
@@ -520,16 +396,7 @@ export function GridSandbox() {
       });
       map.on('click', 'control-fill', (event) => {
         if (utilitiesOn.current) return;
-        if (event.point) {
-          const overlayLayers = [
-            overlayOn.current.transmission ? 'transmission-hit' : '',
-            overlayOn.current.gas ? 'gas-core' : '',
-            overlayOn.current.renewables ? 'renew-core' : '',
-          ].filter(Boolean);
-          if (overlayLayers.length && map.queryRenderedFeatures(event.point, { layers: overlayLayers }).length) {
-            return;
-          }
-        }
+        if (event.point && map.queryRenderedFeatures(event.point, { layers: ['transmission-hit'] }).length) return;
         const props = event.features?.[0]?.properties;
         if (!props) return;
         const isoId = String(props.isoId ?? '');
@@ -537,9 +404,7 @@ export function GridSandbox() {
         else setSelection({ kind: 'area', id: String(props.OBJECTID_1 ?? '') });
       });
     }
-    map.setLayoutProperty('control-fill', 'visibility', layers.load ? 'visible' : 'none');
-    map.setLayoutProperty('control-line', 'visibility', layers.load ? 'visible' : 'none');
-  }, [controlAreas, layers.load, mapReady]);
+  }, [controlAreas, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -554,8 +419,23 @@ export function GridSandbox() {
         type: 'fill',
         source: 'utilities',
         paint: {
-          'fill-color': '#94a3b8',
-          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.16, 0.05],
+          'fill-color': [
+            'interpolate',
+            ['linear'],
+            ['get', 'glow'],
+            0,
+            '#7dd3fc',
+            0.45,
+            '#67e8f9',
+            1,
+            '#fb923c',
+          ],
+          'fill-opacity': [
+            'case',
+            ['boolean', ['feature-state', 'hover'], false],
+            0.28,
+            ['+', 0.08, ['*', ['get', 'glow'], 0.16]],
+          ],
         },
       });
       map.addLayer({
@@ -563,8 +443,8 @@ export function GridSandbox() {
         type: 'line',
         source: 'utilities',
         paint: {
-          'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#e2e8f0', '#64748b'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.1, 0.45],
+          'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#e2e8f0', '#94a3b8'],
+          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.4],
           'line-opacity': 0.55,
         },
       });
@@ -583,18 +463,17 @@ export function GridSandbox() {
         hoverRef.current = null;
       });
       map.on('click', 'utility-fill', (event) => {
+        if (event.point && map.queryRenderedFeatures(event.point, { layers: ['transmission-hit'] }).length) return;
         const props = event.features?.[0]?.properties;
         if (!props) return;
         setSelection({ kind: 'utility', id: String(props.OBJECTID_1 ?? '') });
       });
     }
-    map.setLayoutProperty('utility-fill', 'visibility', layers.utilities ? 'visible' : 'none');
-    map.setLayoutProperty('utility-line', 'visibility', layers.utilities ? 'visible' : 'none');
-    if (layers.utilities && map.getLayer('utility-fill')) {
-      map.moveLayer('utility-fill');
-      map.moveLayer('utility-line');
+    if (map.getLayer('utility-fill')) {
+      map.setLayoutProperty('utility-fill', 'visibility', utilitiesVisible ? 'visible' : 'none');
+      map.setLayoutProperty('utility-line', 'visibility', utilitiesVisible ? 'visible' : 'none');
     }
-  }, [layers.utilities, mapReady, utilityAreas]);
+  }, [mapReady, utilityAreas, utilitiesVisible]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -609,10 +488,10 @@ export function GridSandbox() {
         type: 'line',
         source: 'transmission',
         paint: {
-          'line-color': congestionColor('#155e75', '#b45309', '#be123c'),
-          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 3.4, 500, 4.6, 765, 6.2],
-          'line-opacity': 0.28,
-          'line-blur': 1.6,
+          'line-color': ['interpolate', ['linear'], ['get', 'congestion'], 0, '#155e75', 0.5, '#b45309', 1, '#be123c'],
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 3.2, 500, 4.4, 765, 5.8],
+          'line-opacity': 0.26,
+          'line-blur': 1.5,
         },
       });
       map.addLayer({
@@ -620,9 +499,9 @@ export function GridSandbox() {
         type: 'line',
         source: 'transmission',
         paint: {
-          'line-color': congestionColor('#67e8f9', '#f5c16c', '#fb7185'),
-          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 0.9, 500, 1.25, 765, 1.7],
-          'line-opacity': 0.88,
+          'line-color': ['interpolate', ['linear'], ['get', 'congestion'], 0, '#67e8f9', 0.5, '#fdba74', 1, '#fb7185'],
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 0.9, 500, 1.2, 765, 1.6],
+          'line-opacity': 0.9,
         },
       });
       map.addLayer({
@@ -647,86 +526,7 @@ export function GridSandbox() {
         setSelection({ kind: 'line', id: String(props.OBJECTID ?? '') });
       });
     }
-    for (const id of ['transmission-glow', 'transmission-core', 'transmission-hit']) {
-      map.setLayoutProperty(id, 'visibility', layers.transmission ? 'visible' : 'none');
-    }
-  }, [layers.transmission, mapReady, transmission]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const source = map.getSource('gas-corridors');
-    if (source) {
-      source.setData(gasLines);
-    } else {
-      map.addSource('gas-corridors', { type: 'geojson', data: gasLines });
-      map.addLayer({
-        id: 'gas-glow',
-        type: 'line',
-        source: 'gas-corridors',
-        paint: {
-          'line-color': congestionColor('#b45309', '#d97706', '#e11d48'),
-          'line-width': 8,
-          'line-opacity': 0.24,
-          'line-blur': 1.8,
-        },
-      });
-      map.addLayer({
-        id: 'gas-core',
-        type: 'line',
-        source: 'gas-corridors',
-        paint: {
-          'line-color': congestionColor('#f5c16c', '#f0b429', '#fb7185'),
-          'line-width': 2,
-          'line-opacity': 0.95,
-        },
-      });
-      map.on('click', 'gas-core', (event) => {
-        const id = String(event.features?.[0]?.properties?.id ?? '');
-        if (id) setSelection({ kind: 'gas', id });
-      });
-    }
-    map.setLayoutProperty('gas-glow', 'visibility', layers.gas ? 'visible' : 'none');
-    map.setLayoutProperty('gas-core', 'visibility', layers.gas ? 'visible' : 'none');
-  }, [gasLines, layers.gas, mapReady]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    const source = map.getSource('renewable-feeds');
-    if (source) {
-      source.setData(renewableLines);
-    } else {
-      map.addSource('renewable-feeds', { type: 'geojson', data: renewableLines });
-      map.addLayer({
-        id: 'renew-glow',
-        type: 'line',
-        source: 'renewable-feeds',
-        paint: {
-          'line-color': congestionColor('#047857', '#0f766e', '#e11d48'),
-          'line-width': 6,
-          'line-opacity': 0.2,
-          'line-blur': 1.4,
-        },
-      });
-      map.addLayer({
-        id: 'renew-core',
-        type: 'line',
-        source: 'renewable-feeds',
-        paint: {
-          'line-color': congestionColor('#34d399', '#2dd4bf', '#fb7185'),
-          'line-width': 1.4,
-          'line-opacity': 0.9,
-        },
-      });
-      map.on('click', 'renew-core', (event) => {
-        const id = String(event.features?.[0]?.properties?.id ?? '');
-        if (id) setSelection({ kind: 'renew', id });
-      });
-    }
-    map.setLayoutProperty('renew-glow', 'visibility', layers.renewables ? 'visible' : 'none');
-    map.setLayoutProperty('renew-core', 'visibility', layers.renewables ? 'visible' : 'none');
-  }, [layers.renewables, mapReady, renewableLines]);
+  }, [mapReady, transmission]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -735,6 +535,7 @@ export function GridSandbox() {
     const flow = flowRef.current ?? new FlowCanvas(canvas, map);
     flowRef.current = flow;
     flow.resize();
+    requestAnimationFrame(() => flow.resize());
     const sampled: FlowLine[] = [];
     if (transmissionBase) {
       const ranked = transmissionBase.features
@@ -742,9 +543,9 @@ export function GridSandbox() {
           const coords = lineCoords(feature.geometry);
           return {
             id: 'tx-' + String(feature.properties.OBJECTID ?? index),
-            kind: 'tx' as const,
             coords,
             congestion: 0,
+            speed: particleSpeed(420),
             voltage: Number(feature.properties.VOLTAGE ?? 345),
             length: pathLength(coords),
           };
@@ -754,65 +555,39 @@ export function GridSandbox() {
         .slice(0, 460);
       sampled.push(...ranked);
     }
-    if (layers.gas) {
-      for (const corridor of gasCorridors) {
-        sampled.push({
-          id: corridor.id,
-          kind: 'gas',
-          coords: corridor.coords,
-          congestion: 0,
-        });
-      }
-    }
-    if (layers.renewables) {
-      for (const cluster of renewableClusters) {
-        sampled.push({
-          id: cluster.id,
-          kind: 'renew',
-          coords: cluster.feed,
-          congestion: 0,
-        });
-      }
-    }
     flow.setLines(sampled);
-    flow.setVisible({
-      tx: layers.transmission,
-      gas: layers.gas,
-      renew: layers.renewables,
-    });
     flow.start();
-    const sync = () => flow.reproject();
-    map.on('move', sync);
-    map.on('resize', sync);
+
+    const onMoveStart = () => flow.setInteracting(true);
+    const onMoveEnd = () => flow.setInteracting(false);
+    const onRender = () => flow.syncFromMap();
+    map.on('movestart', onMoveStart);
+    map.on('zoomstart', onMoveStart);
+    map.on('move', onRender);
+    map.on('zoom', onRender);
+    map.on('render', onRender);
+    map.on('moveend', onMoveEnd);
+    map.on('zoomend', onMoveEnd);
     return () => {
       flow.stop();
     };
-  }, [layers.gas, layers.renewables, layers.transmission, mapReady, transmissionBase]);
+  }, [mapReady, transmissionBase]);
 
   useEffect(() => {
     const flow = flowRef.current;
-    if (!flow) return;
-    const values = new Map<string, number>();
-    if (transmission) {
-      for (const feature of transmission.features) {
-        values.set('tx-' + String(feature.properties.OBJECTID ?? ''), Number(feature.properties.congestion ?? 0));
-      }
+    if (!flow || !transmissionBase) return;
+    const values = new Map<string, { congestion: number; speed: number }>();
+    for (const feature of transmissionBase.features) {
+      const coords = lineCoords(feature.geometry);
+      const [lon, lat] = midpoint(coords);
+      const isoId = isoForPoint(lon, lat);
+      values.set('tx-' + String(feature.properties.OBJECTID ?? ''), {
+        congestion: stressForIso(isoId, flows),
+        speed: particleSpeed(dollarsPerSecForIso(isoId, flows)),
+      });
     }
-    for (const corridor of gasCorridors) {
-      values.set(corridor.id, corridorCongestion(corridor.region, scenario, hour));
-    }
-    for (const cluster of renewableClusters) {
-      values.set(
-        cluster.id,
-        corridorCongestion(
-          cluster.isoId === 'ercot' ? 'tx-ercot' : cluster.isoId === 'isone' ? 'tx-ne' : 'tx-other',
-          scenario,
-          hour,
-        ),
-      );
-    }
-    flow.setCongestion(values);
-  }, [hour, scenario, transmission]);
+    flow.setFlow(values);
+  }, [flows, transmissionBase]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -820,61 +595,29 @@ export function GridSandbox() {
     if (!map || !lib || !mapReady) return;
     markersRef.current.forEach((marker) => marker.remove());
     markersRef.current = [];
+    if (!generationOn) return;
 
-    const add = (lng: number, lat: number, element: HTMLElement) => {
-      const marker = new lib.Marker({ element }).setLngLat([lng, lat]).addTo(map as never);
+    for (const plant of plants) {
+      const size = nodeSize(plant.outputMw);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sandbox-marker plant fuel-' + plant.fuel;
+      button.style.width = size + 'px';
+      button.style.height = size + 'px';
+      button.style.background = fuelColor[plant.fuel];
+      button.setAttribute('aria-label', plant.name + ' ' + fuelLabel[plant.fuel]);
+      button.title = plant.name + ' · ' + fuelLabel[plant.fuel] + ' · ' + plant.outputMw.toLocaleString() + ' MW';
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        setSelection({ kind: 'plant', id: plant.id });
+      });
+      const marker = new lib.Marker({ element: button }).setLngLat([plant.lon, plant.lat]).addTo(map as never);
       markersRef.current.push(marker);
-    };
-
-    if (layers.weather) {
-      for (const city of cities) {
-        const button = markerButton(
-          city.name + ' ' + city.station,
-          'sandbox-marker city tone-' + city.tone,
-          `<b>${city.short}</b><span>${formatPct(city.changePct)}</span>`,
-        );
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          setSelection({ kind: 'city', id: city.id });
-        });
-        add(city.lon, city.lat, button);
-      }
     }
+  }, [generationOn, mapReady, plants]);
 
-    if (layers.prices) {
-      for (const hub of storyHubs) {
-        const button = markerButton(
-          hub.name + ' price',
-          'sandbox-marker hub ' + hub.kind,
-          `<b>${hub.name}</b><span>${hub.price.toFixed(hub.kind === 'gas' ? 2 : 0)}</span>`,
-        );
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          setSelection({ kind: 'hub', id: hub.id });
-        });
-        add(hub.lon, hub.lat, button);
-      }
-    }
-
-    if (layers.renewables) {
-      for (const cluster of renewableClusters) {
-        const button = markerButton(
-          cluster.name,
-          'sandbox-marker renew ' + cluster.kind,
-          `<b>${cluster.kind === 'wind' ? 'Wind' : 'Solar'}</b>`,
-        );
-        button.addEventListener('click', (event) => {
-          event.stopPropagation();
-          setSelection({ kind: 'renew', id: cluster.id });
-        });
-        add(cluster.lon, cluster.lat, button);
-      }
-    }
-  }, [cities, layers.prices, layers.renewables, layers.weather, mapReady, storyHubs]);
-
-  const city = selection?.kind === 'city' ? cities.find((item) => item.id === selection.id) : null;
-  const iso = selection?.kind === 'iso' ? isos.find((item) => item.id === selection.id) : null;
-  const hub = selection?.kind === 'hub' ? hubs.find((item) => item.id === selection.id) : null;
+  const plant = selection?.kind === 'plant' ? plants.find((item) => item.id === selection.id) : null;
+  const iso = selection?.kind === 'iso' ? flows.find((item) => item.id === selection.id) : null;
   const area =
     selection?.kind === 'area'
       ? controlAreas?.features.find((feature) => String(feature.properties.OBJECTID_1) === selection.id)
@@ -887,115 +630,75 @@ export function GridSandbox() {
     selection?.kind === 'line'
       ? transmission?.features.find((feature) => String(feature.properties.OBJECTID) === selection.id)
       : null;
-  const gas = selection?.kind === 'gas' ? gasCorridors.find((item) => item.id === selection.id) : null;
-  const renew = selection?.kind === 'renew' ? renewableClusters.find((item) => item.id === selection.id) : null;
-  const linkedIso = city ? isos.find((item) => item.id === city.isoId) : iso;
-  const linkedCities = (linkedIso?.cityIds ?? [])
-    .map((id) => cities.find((item) => item.id === id))
-    .filter((item): item is CityReading => Boolean(item));
-  const linkedHubs = hubs.filter((item) =>
-    city
-      ? item.cityIds.includes(city.id)
-      : iso
-        ? item.isoId === iso.id || item.cityIds.some((id) => iso.cityIds.includes(id))
-        : item.id === hub?.id,
-  );
 
   return (
     <div className="sandbox">
       <div className="sandbox-stage">
-        <div ref={mapNode} className="sandbox-map" role="application" aria-label="Grid load and weather derivatives map" />
+        <div ref={mapNode} className="sandbox-map" role="application" aria-label="United States electric grid map" />
         <canvas ref={flowNode} className="sandbox-flow" aria-hidden="true" />
-        <div className="sandbox-controls windish">
+        <div className="sandbox-controls">
           <div className="sandbox-layers" role="group" aria-label="Map layers">
-            {(
-              [
-                ['load', 'Load'],
-                ['utilities', 'Utilities'],
-                ['transmission', 'Transmission'],
-                ['gas', 'Natural Gas'],
-                ['renewables', 'Renewables'],
-                ['prices', 'Prices'],
-                ['weather', 'Weather'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                aria-pressed={layers[key]}
-                className={layers[key] ? 'is-active' : undefined}
-                onClick={() => setLayers((current) => ({ ...current, [key]: !current[key] }))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="sandbox-horizon" role="group" aria-label="Forecast horizon">
-            {horizons.map((item) => (
-              <button
-                key={item.id}
-                aria-pressed={horizon === item.id}
-                className={horizon === item.id ? 'is-active' : undefined}
-                onClick={() => setHorizon(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
+            <button
+              aria-pressed={generationOn}
+              className={generationOn ? 'is-active' : undefined}
+              onClick={() => setGenerationOn((value) => !value)}
+            >
+              Generation
+            </button>
+            <button
+              aria-pressed={utilitiesVisible}
+              className={utilitiesVisible ? 'is-active' : undefined}
+              onClick={() => setUtilitiesVisible((value) => !value)}
+            >
+              Local Utilities
+            </button>
           </div>
         </div>
+        <aside className="sandbox-flow-panel" aria-label="Wholesale power flow">
+          <p className="sandbox-kicker">Wholesale Power Flow ($/sec)</p>
+          <ul>
+            {flows.map((flow) => (
+              <li key={flow.id}>
+                <button type="button" onClick={() => setSelection({ kind: 'iso', id: flow.id })}>
+                  <b>{flow.name}</b>
+                  <span>{formatDollars(flow.dollarsPerSec)}/sec</span>
+                  <small>
+                    {flow.loadMw.toLocaleString()} MW · ${flow.price.toFixed(0)}/MWh
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="sandbox-legend">
+            Node size = MW · Particle speed = $/sec
+            <i style={{ background: '#c4b5fd' }} /> Nuclear
+            <i style={{ background: '#f5c16c' }} /> Gas
+            <i style={{ background: '#7dd3fc' }} /> Hydro
+            <i style={{ background: '#5eead4' }} /> Wind
+            <i style={{ background: '#fde68a' }} /> Solar
+          </p>
+        </aside>
         {selection && (
           <aside className="sandbox-card" aria-live="polite">
             <button type="button" className="sandbox-close" onClick={() => setSelection(null)} aria-label="Close detail">
               Close
             </button>
-            {city && (
+            {plant && (
               <>
-                <p className="sandbox-kicker">{city.station}</p>
-                <h2>{city.name}</h2>
-                <p className={'sandbox-badge tone-' + city.tone}>
-                  {city.tone === 'near' ? 'Near the priced range' : city.tone === 'colder' ? 'Colder than priced' : 'Warmer than priced'}{' '}
-                  {formatPct(city.changePct)}
-                </p>
-                <dl>
-                  <div>
-                    <dt>
-                      {city.contract.kind} {city.contract.code}
-                    </dt>
-                    <dd>
-                      {city.contract.value}
-                      <small>{city.contract.label}</small>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{city.forecastDays}-day forecast</dt>
-                    <dd>
-                      {city.forecastIndex.toFixed(0)} {city.kind}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{city.forecastDays}-day normal</dt>
-                    <dd>
-                      {city.normalIndex.toFixed(0)} {city.kind}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Market implied</dt>
-                    <dd>
-                      {city.impliedIndex.toFixed(0)} {city.kind}
-                    </dd>
-                  </div>
-                </dl>
+                <p className="sandbox-kicker">{fuelLabel[plant.fuel]}</p>
+                <h2>{plant.name}</h2>
+                <p className="sandbox-badge">{plant.outputMw.toLocaleString()} MW</p>
+                <p className="sandbox-copy">Nameplate {plant.mw.toLocaleString()} MW. Output follows the scenario scrubber.</p>
               </>
             )}
             {iso && (
               <>
-                <p className="sandbox-kicker">ISO / RTO control area</p>
+                <p className="sandbox-kicker">ISO / RTO</p>
                 <h2>{iso.name}</h2>
                 <p className="sandbox-badge">
-                  Peak load {iso.peakMw.toLocaleString()} MW, {formatPct(iso.stressPct)} vs normal
+                  {formatDollars(iso.dollarsPerSec)}/sec · {iso.loadMw.toLocaleString()} MW · ${iso.price.toFixed(0)}/MWh
                 </p>
-                <p className="sandbox-copy">
-                  {hourLabel(hour)} story at {iso.drivers.join(', ') || 'nearby cities'} is driving this load mark.
-                </p>
+                <p className="sandbox-copy">Wholesale flow is load times price, divided by 3,600.</p>
               </>
             )}
             {area && (
@@ -1016,7 +719,7 @@ export function GridSandbox() {
             )}
             {utility && (
               <>
-                <p className="sandbox-kicker">Electric utility</p>
+                <p className="sandbox-kicker">Local utility</p>
                 <h2>{String(utility.properties.NAME ?? 'Utility')}</h2>
                 <dl>
                   <div>
@@ -1032,16 +735,6 @@ export function GridSandbox() {
                     <dd>{Number(utility.properties.CUSTOMERS ?? 0).toLocaleString()}</dd>
                   </div>
                 </dl>
-              </>
-            )}
-            {hub && (
-              <>
-                <p className="sandbox-kicker">{hub.kind === 'gas' ? 'Natural gas hub' : 'Power hub'}</p>
-                <h2>{hub.name}</h2>
-                <p className="sandbox-badge">
-                  {hub.price.toFixed(hub.kind === 'gas' ? 2 : 0)} {hub.unit} {formatPct(hub.changePct)}
-                </p>
-                <small>{hub.label}</small>
               </>
             )}
             {line && (
@@ -1067,61 +760,16 @@ export function GridSandbox() {
                 </dl>
               </>
             )}
-            {gas && (
-              <>
-                <p className="sandbox-kicker">Natural gas corridor</p>
-                <h2>{gas.name}</h2>
-                <p className="sandbox-copy">
-                  {gas.from} to {gas.to}
-                </p>
-              </>
-            )}
-            {renew && (
-              <>
-                <p className="sandbox-kicker">{renew.kind === 'wind' ? 'Wind cluster' : 'Solar cluster'}</p>
-                <h2>{renew.name}</h2>
-                <p className="sandbox-copy">Feeds the {renew.isoId.toUpperCase()} backbone.</p>
-              </>
-            )}
-            {(city || iso) && linkedIso && (
-              <div className="sandbox-chain">
-                <p>Weather to load to price</p>
-                <ol>
-                  <li>
-                    {(city ?? linkedCities[0])?.name ?? 'Local weather'}: {(city ?? linkedCities[0])?.forecastIndex.toFixed(0)}{' '}
-                    {(city ?? linkedCities[0])?.kind}
-                  </li>
-                  <li>
-                    {linkedIso.name} peak {linkedIso.peakMw.toLocaleString()} MW
-                  </li>
-                  <li>
-                    {linkedHubs[0]
-                      ? linkedHubs[0].name +
-                        ' ' +
-                        linkedHubs[0].price.toFixed(linkedHubs[0].kind === 'gas' ? 2 : 0) +
-                        ' ' +
-                        linkedHubs[0].unit
-                      : 'No nearby hub mark'}
-                  </li>
-                </ol>
-              </div>
-            )}
             {(areasLoading || utilitiesLoading || linesLoading) && <p className="sandbox-note">Loading grid layers…</p>}
             {areasFailed && <p className="sandbox-note">ISO control areas are unavailable right now.</p>}
-            {utilitiesFailed && layers.utilities && <p className="sandbox-note">Utility territories are unavailable right now.</p>}
+            {utilitiesFailed && utilitiesVisible && <p className="sandbox-note">Utility territories are unavailable right now.</p>}
             {linesFailed && <p className="sandbox-note">Live HIFLD lines are unavailable. A simplified backbone is shown.</p>}
-            {failed && <p className="sandbox-note">Live forecast is unavailable. Contract and hub marks remain illustrative.</p>}
             {mapError && <p className="sandbox-note">The WebGL map could not start in this browser.</p>}
-            <p className="sandbox-note">HIFLD via ArcGIS. Forecasts from Open-Meteo.</p>
+            <p className="sandbox-note">HIFLD via ArcGIS. Prices are illustrative.</p>
           </aside>
         )}
         <div className="sandbox-playbar">
-          <button
-            type="button"
-            className="sandbox-play"
-            aria-pressed={playing}
-            onClick={() => setPlaying((value) => !value)}
-          >
+          <button type="button" className="sandbox-play" aria-pressed={playing} onClick={() => setPlaying((value) => !value)}>
             {playing ? 'Pause' : 'Play'}
           </button>
           <label className="sandbox-scrub">
@@ -1140,7 +788,7 @@ export function GridSandbox() {
             />
             <span>+72h</span>
           </label>
-          <div className="sandbox-scenarios" role="group" aria-label="Weather scenarios">
+          <div className="sandbox-scenarios" role="group" aria-label="Grid scenarios">
             {scenarios.map((item) => (
               <button
                 key={item.id}

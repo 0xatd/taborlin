@@ -98,6 +98,8 @@
 .sandbox-flow {
   z-index: 1;
   pointer-events: none;
+  width: 100%;
+  height: 100%;
 }
 .sandbox-controls {
   position: absolute;
@@ -110,22 +112,19 @@
   max-width: calc(100% - 28px);
 }
 .sandbox-layers,
-.sandbox-horizon,
 .sandbox-playbar,
-.sandbox-card {
+.sandbox-card,
+.sandbox-flow-panel {
   border: 1px solid #ffffff18;
   background: #07090dcc;
   backdrop-filter: blur(16px);
 }
-.sandbox-layers,
-.sandbox-horizon {
+.sandbox-layers {
   display: flex;
   flex-wrap: nowrap;
   gap: 2px;
   padding: 3px;
   border-radius: 999px;
-  max-width: 100%;
-  overflow-x: auto;
 }
 .sandbox-controls button,
 .sandbox-playbar button {
@@ -302,15 +301,78 @@
   border-color: #67e8f955;
   color: #d7f7ff;
 }
-.sandbox-marker.renew {
-  min-width: 42px;
-  padding: 5px 7px;
-  border-radius: 999px;
-  background: #06281fcc;
-  border-color: #34d39966;
-  color: #bbf7d0;
-  box-shadow: 0 0 16px #34d39944;
-  z-index: 2;
+.sandbox-marker.plant {
+  min-width: 8px;
+  padding: 0;
+  border-radius: 50%;
+  border-color: #ffffff66;
+  box-shadow: 0 0 12px #ffffff33;
+  z-index: 3;
+}
+.sandbox-flow-panel {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+  width: min(292px, calc(100% - 28px));
+  border-radius: 14px;
+  padding: 12px 12px 10px;
+}
+.sandbox-flow-panel ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.sandbox-flow-panel button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 8px;
+  border: 0;
+  background: transparent;
+  color: #e8eef4;
+  font: inherit;
+  text-align: left;
+  padding: 5px 4px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.sandbox-flow-panel button:hover,
+.sandbox-flow-panel button:focus-visible {
+  background: #ffffff10;
+}
+.sandbox-flow-panel b {
+  font-size: 12px;
+  font-weight: 650;
+}
+.sandbox-flow-panel span,
+.sandbox-flow-panel small {
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-flow-panel span {
+  font-size: 12px;
+  color: #d7f7ff;
+}
+.sandbox-flow-panel small {
+  grid-column: 1 / -1;
+  color: #94a3b8;
+  font-size: 11px;
+}
+.sandbox-legend {
+  margin: 10px 0 0;
+  color: #94a3b8;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.sandbox-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 0 6px;
+  border-radius: 50%;
+  vertical-align: middle;
 }
 .maplibregl-ctrl-attrib,
 .mapboxgl-ctrl-attrib {
@@ -326,6 +388,13 @@
   .maps-tabs { justify-self: start; }
   .wind-embed { min-height: calc(100dvh - 168px); }
   .sandbox-controls { max-width: calc(100% - 28px); }
+  .sandbox-flow-panel {
+    top: auto;
+    bottom: 108px;
+    right: 14px;
+    left: 14px;
+    width: auto;
+  }
   .sandbox-card {
     top: auto;
     bottom: 108px;
