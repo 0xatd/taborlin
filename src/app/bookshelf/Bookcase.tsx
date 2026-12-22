@@ -5,6 +5,7 @@ import { bookKey, type Book } from './library';
 import { edition, landscapePosition } from './editions';
 import { shelf } from './shelves';
 import { Sign, type lamps } from './Sign';
+import { FramedMap } from './FramedMap';
 
 type PickBook = (book: Book) => void;
 type Style = CSSProperties & Record<'--cloth' | '--foil' | '--height' | '--width', string>;
@@ -267,6 +268,7 @@ export function Bookcase({ open }: { open: PickBook }) {
         <Bay name="red-rising" label="Red Rising">
           {art(rising.slice(0, -1), 1)}
           {face(rising.at(-1)!)}
+          <FramedMap />
         </Bay>
         <Bay name="journeys">{[hobbit, ...journeys, ...f.snow].map(face)}</Bay>
       </div>

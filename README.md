@@ -39,6 +39,8 @@ access for live data.
 
 ## Bookshelf
 
+A small framed map on the second shelf opens the gallery at `/maps`. That page keeps the existing wind explorer in one tab and adds a U.S. heating and cooling degree day map in the other. Contract figures on the degree day map are illustrative unless a live CME feed is added later. Forecasts come from Open-Meteo, with a National Weather Service fallback.
+
 The homepage footer links to the read-only shelf at `/bookshelf`. Each volume
 has a shareable fragment such as `/bookshelf#the-hobbit`. Edit the public
 selections and full reading guides in `src/app/bookshelf/series.ts`. The

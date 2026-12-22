@@ -739,6 +739,39 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 .bs .legends .flat.painted > span { font-size:1.12em!important; }
 .bs .red-rising .painted { width:5.82em; }
 .bs .red-rising .jacket { width:12em; height:17.55em; }
+.bs .framed-map {
+  display:flex; flex:none; align-items:flex-end; justify-content:center;
+  width:8.1em; height:10.1em; margin:0 0 .15em 1.05em; gap:0;
+  transform-origin:bottom center;
+  transition:translate .2s ease, filter .2s ease;
+}
+.bs .framed-map-frame {
+  display:block; width:100%; height:100%; padding:.5em;
+  background:
+    linear-gradient(#f3ddb0, #c08a48 16%, #6a4320 52%, #3d2614 100%);
+  box-shadow:
+    inset 0 .08em .06em #fff3c8aa, inset 0 -.12em .16em #2a160caa,
+    0 .14em .18em #170e07c7, .45em -.08em .8em #190f0a55;
+  border-radius:.18em;
+}
+.bs .framed-map img {
+  display:block; width:100%; height:100%;
+  object-fit:cover; object-position:center 42%;
+  background:#e4d2ae;
+  box-shadow:inset 0 0 0 .12em #cbb58a, inset 0 0 1.1em #8a6a3d33;
+  filter:contrast(1.22) brightness(.9);
+}
+.bs .framed-map:is(:hover,:focus-visible) {
+  z-index:3; translate:0 -.4em; filter:brightness(1.08);
+}
+@media (prefers-reduced-motion:reduce) {
+  .bs .framed-map { transition:none; }
+  .bs .framed-map:is(:hover,:focus-visible) { translate:none; }
+}
+@container (width < 825px) {
+  .bs .red-rising { font-size:1.7cqw; }
+  .bs .framed-map { width:6.4em; height:8.1em; margin-left:.65em; }
+}
 .bs .journeys .jacket { width:10.75em; height:16.95em; }
 .bs .journeys .jacket:nth-child(odd) { height:17.5em; }
 .bs .wheel .painted { width:4.37em; }
