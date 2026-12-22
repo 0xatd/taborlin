@@ -33,6 +33,7 @@ type CityReading = {
   vsPriced?: number;
   vsNormal?: number;
   tone?: 'colder' | 'warmer' | 'near';
+  forecastDays?: number;
   days?: Day[];
 };
 
@@ -107,6 +108,8 @@ export function DegreeMap() {
 
   const selected = readings.find((city) => city.id === active) ?? readings[0];
   const card = selected.reading;
+  const span = card.forecastDays ?? card.days?.length ?? payload?.forecastDays;
+  const spanLabel = span ? span + '-day' : 'Forecast';
 
   return (
     <div className="degree-map">
@@ -169,19 +172,19 @@ export function DegreeMap() {
               </dd>
             </div>
             <div>
-              <dt>14-day forecast</dt>
+              <dt>{spanLabel} forecast</dt>
               <dd>
                 {formatIndex(card.forecastIndex)} {card.kind ?? card.contract.kind}
               </dd>
             </div>
             <div>
-              <dt>14-day normal</dt>
+              <dt>{spanLabel} normal</dt>
               <dd>
                 {formatIndex(card.normalIndex)} {card.kind ?? card.contract.kind}
               </dd>
             </div>
             <div>
-              <dt>Market implied, 14 days</dt>
+              <dt>Market implied, {span ? span + ' days' : 'forecast window'}</dt>
               <dd>
                 {formatIndex(card.impliedIndex)} {card.kind ?? card.contract.kind}
               </dd>

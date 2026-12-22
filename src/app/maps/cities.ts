@@ -191,6 +191,13 @@ export function climateForDate(city: DegreeCity, isoDate: string) {
   };
 }
 
+export function illustrativeDailyIndex(city: DegreeCity, isoDate: string, heating: boolean) {
+  const month = Number(isoDate.slice(5, 7)) - 1;
+  const avg = city.monthlyAvgF[month] ?? 65;
+  const daily = heating ? heatingDegreeDays(avg) : coolingDegreeDays(avg);
+  return daily * city.pricedBias;
+}
+
 // Illustrative monthly totals derived from the climate averages above.
 // They are reference marks for the gallery, not live CME settlements.
 export function illustrativeMonthlyIndex(city: DegreeCity, year: number, monthIndex: number) {

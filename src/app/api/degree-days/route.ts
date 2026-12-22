@@ -6,6 +6,7 @@ import {
   degreeCities,
   FORECAST_DAYS,
   heatingDegreeDays,
+  illustrativeDailyIndex,
   illustrativeMonthlyIndex,
   inHeatingSeason,
   type DegreeCity,
@@ -144,11 +145,7 @@ function summarize(city: DegreeCity, forecast: CityForecast) {
 
   const forecastIndex = days.reduce((sum, day) => sum + (heating ? day.hdd : day.cdd), 0);
   const normalIndex = days.reduce((sum, day) => sum + (heating ? day.normalHdd : day.normalCdd), 0);
-  const impliedIndex = days.reduce((sum, day) => {
-    const month = Number(day.date.slice(5, 7)) - 1;
-    const mark = illustrativeMonthlyIndex(city, Number(day.date.slice(0, 4)), month);
-    return sum + mark.value / mark.days;
-  }, 0);
+  const impliedIndex = days.reduce((sum, day) => sum + illustrativeDailyIndex(city, day.date, heating), 0);
 
   const vsPriced = forecastIndex - impliedIndex;
   const vsNormal = forecastIndex - normalIndex;
@@ -169,6 +166,7 @@ function summarize(city: DegreeCity, forecast: CityForecast) {
       ...contract,
       label: 'Illustrative reference, not a live CME quote',
     },
+    forecastDays: days.length,
     forecastIndex: round1(forecastIndex),
     normalIndex: round1(normalIndex),
     impliedIndex: round1(impliedIndex),
@@ -225,7 +223,7 @@ export async function GET() {
         source === 'Open-Meteo'
           ? 'Weather data by Open-Meteo.com (CC BY 4.0)'
           : 'Forecasts from the National Weather Service',
-      forecastDays: FORECAST_DAYS,
+      forecastDays: Math.min(...forecasts.map((item) => item.days.length)),
       cities: degreeCities.map((city) => summarize(city, byId.get(city.id)!)),
     },
     { headers: { 'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=3600' } },
