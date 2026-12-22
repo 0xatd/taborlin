@@ -85,106 +85,139 @@
   position: relative;
   flex: 1;
   min-height: 560px;
+  background: #0c1118;
 }
-.sandbox-map {
+.sandbox-map,
+.sandbox-flow {
   position: absolute;
   inset: 0;
-  background: #0b1220;
+}
+.sandbox-map {
+  background: #121820;
+}
+.sandbox-flow {
+  z-index: 1;
+  pointer-events: none;
 }
 .sandbox-controls {
   position: absolute;
-  z-index: 2;
-  left: 16px;
-  top: 16px;
+  z-index: 3;
+  left: 14px;
+  top: 14px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  max-width: min(860px, calc(100% - 340px));
+  max-width: calc(100% - 28px);
+}
+.sandbox-layers,
+.sandbox-horizon,
+.sandbox-playbar,
+.sandbox-card {
+  border: 1px solid #ffffff18;
+  background: #07090dcc;
+  backdrop-filter: blur(16px);
 }
 .sandbox-layers,
 .sandbox-horizon {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid #ffffff22;
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
   border-radius: 999px;
-  background: #0b1220d9;
-  backdrop-filter: blur(10px);
+  max-width: 100%;
+  overflow-x: auto;
 }
-.sandbox-controls button {
+.sandbox-controls button,
+.sandbox-playbar button {
   border: 0;
   background: transparent;
-  color: #d4d4d8;
+  color: #c4cdd6;
   font: inherit;
-  font-size: 12px;
-  padding: 7px 11px;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  padding: 6px 10px;
   border-radius: 999px;
   cursor: pointer;
 }
-.sandbox-controls button.is-active {
-  background: #f4f7fb;
-  color: #0b1220;
+.sandbox-controls button.is-active,
+.sandbox-playbar button.is-active,
+.sandbox-play[aria-pressed='true'] {
+  background: #e8eef4;
+  color: #0b1016;
 }
 .sandbox-card {
   position: absolute;
-  z-index: 2;
-  top: 16px;
-  right: 16px;
-  width: min(300px, calc(100% - 32px));
-  background: #0b1220e8;
-  border: 1px solid #ffffff1f;
+  z-index: 3;
+  left: 14px;
+  bottom: 78px;
+  width: min(268px, calc(100% - 28px));
   border-radius: 14px;
-  padding: 16px 16px 14px;
-  backdrop-filter: blur(12px);
+  padding: 14px 14px 12px;
+}
+.sandbox-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
 .sandbox-kicker {
   margin: 0 0 6px;
-  color: #a1a1aa;
-  font-size: 12px;
+  color: #94a3b8;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .sandbox-card h2 {
   margin: 0;
-  font-size: 26px;
+  font-size: 22px;
   letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
 }
 .sandbox-badge {
-  margin: 8px 0 14px;
+  margin: 8px 0 12px;
   color: #e4e4e7;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .sandbox-copy,
 .sandbox-card dd small,
 .sandbox-card small,
 .sandbox-note {
-  color: #a1a1aa;
+  color: #94a3b8;
   font-size: 12px;
   line-height: 1.45;
 }
 .sandbox-card dl {
   margin: 0;
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .sandbox-card dt {
-  color: #a1a1aa;
-  font-size: 12px;
+  color: #94a3b8;
+  font-size: 11px;
 }
 .sandbox-card dd {
   margin: 3px 0 0;
-  font-size: 18px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 .sandbox-card dd small {
   display: block;
   margin-top: 3px;
 }
 .sandbox-chain {
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid #ffffff14;
 }
 .sandbox-chain p {
   margin: 0 0 8px;
-  color: #a1a1aa;
+  color: #94a3b8;
   font-size: 12px;
 }
 .sandbox-chain ol {
@@ -194,7 +227,40 @@
   font-size: 13px;
 }
 .sandbox-note {
-  margin: 12px 0 0;
+  margin: 10px 0 0;
+}
+.sandbox-playbar {
+  position: absolute;
+  z-index: 3;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 16px;
+}
+.sandbox-play {
+  min-width: 58px;
+}
+.sandbox-scrub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 160px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-scrub input {
+  flex: 1;
+  accent-color: #67e8f9;
+}
+.sandbox-scenarios {
+  display: flex;
+  gap: 2px;
 }
 .sandbox-marker {
   display: flex;
@@ -202,38 +268,56 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  border: 1px solid #ffffff55;
+  border: 1px solid #ffffff2e;
   color: #f8fafc;
   cursor: pointer;
-  box-shadow: 0 6px 16px #02061788;
+  box-shadow: 0 8px 18px #02061766;
   font: 650 10px/1.1 ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 .sandbox-marker b { font-size: 10px; }
 .sandbox-marker span { font-weight: 500; opacity: 0.9; }
 .sandbox-marker.city {
-  min-width: 46px;
-  padding: 5px 7px;
+  min-width: 42px;
+  padding: 4px 6px;
   border-radius: 999px;
-  background: #334155;
+  background: #1e293bcc;
   z-index: 3;
 }
-.sandbox-marker.city.tone-colder { background: #1d4f78; }
-.sandbox-marker.city.tone-warmer { background: #9a4a32; }
-.sandbox-marker.iso {
-  border-radius: 50%;
-  background: #0f766eaa;
-  z-index: 1;
-}
-.sandbox-marker.iso.tone-colder { background: #1d4f78cc; }
-.sandbox-marker.iso.tone-warmer { background: #9a4a32cc; }
+.sandbox-marker.city.tone-colder { background: #1d4f78cc; }
+.sandbox-marker.city.tone-warmer { background: #9a4a32cc; }
 .sandbox-marker.hub {
-  min-width: 58px;
-  padding: 5px 7px;
-  border-radius: 8px;
-  background: #3f3f46;
+  min-width: 62px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: #111827d9;
   z-index: 2;
 }
-.sandbox-marker.hub.gas { background: #3f4a3a; }
+.sandbox-marker.hub.gas {
+  background: #2a2116d9;
+  border-color: #f5c16c55;
+  color: #fde7c2;
+}
+.sandbox-marker.hub.power {
+  border-color: #67e8f955;
+  color: #d7f7ff;
+}
+.sandbox-marker.renew {
+  min-width: 42px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: #06281fcc;
+  border-color: #34d39966;
+  color: #bbf7d0;
+  box-shadow: 0 0 16px #34d39944;
+  z-index: 2;
+}
+.maplibregl-ctrl-attrib,
+.mapboxgl-ctrl-attrib {
+  background: #07090d99 !important;
+  color: #94a3b8;
+  font-size: 10px;
+}
 @media (max-width: 860px) {
   .maps-header {
     grid-template-columns: 1fr;
@@ -241,12 +325,19 @@
   }
   .maps-tabs { justify-self: start; }
   .wind-embed { min-height: calc(100dvh - 168px); }
-  .sandbox-controls { max-width: calc(100% - 32px); }
+  .sandbox-controls { max-width: calc(100% - 28px); }
   .sandbox-card {
     top: auto;
-    bottom: 16px;
-    right: 16px;
-    left: 16px;
+    bottom: 108px;
+    right: 14px;
+    left: 14px;
     width: auto;
+  }
+  .sandbox-playbar {
+    flex-wrap: wrap;
+  }
+  .sandbox-scenarios {
+    width: 100%;
+    overflow-x: auto;
   }
 }
