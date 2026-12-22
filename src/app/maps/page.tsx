@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { MapsGallery } from './MapsGallery';
 import './maps.css';
 
-const description = 'A small gallery of the wind map and U.S. heating and cooling degree day cities.';
+const description = 'A gallery of the wind map and a U.S. grid load, energy price, and weather derivatives sandbox.';
 
 export const metadata: Metadata = {
   title: { absolute: 'Maps | Taborlin' },

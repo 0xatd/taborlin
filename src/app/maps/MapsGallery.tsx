@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { DegreeMap } from './DegreeMap';
+import { GridSandbox } from './GridSandbox';
 
 const views = [
   { id: 'wind', label: 'Wind' },
-  { id: 'degree', label: 'Degree days' },
+  { id: 'degree', label: 'Sandbox' },
 ] as const;
 
 type ViewId = (typeof views)[number]['id'];
@@ -60,8 +60,8 @@ export function MapsGallery() {
             </p>
           </section>
         ) : (
-          <section className="maps-pane" aria-label="Weather derivative map">
-            <DegreeMap />
+          <section className="maps-pane" aria-label="Grid load forecast sandbox">
+            <GridSandbox />
           </section>
         )}
       </main>
