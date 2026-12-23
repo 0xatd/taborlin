@@ -1,0 +1,89 @@
+export type Coord = [number, number];
+
+type Geometry = {
+  type?: string;
+  coordinates?: unknown;
+};
+
+function ringsOf(geometry: Geometry): Coord[][] {
+  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates)) {
+    return (geometry.coordinates as number[][][]).map((ring) =>
+      ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord),
+    );
+  }
+  if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
+    return (geometry.coordinates as number[][][][]).flatMap((polygon) =>
+      polygon.map((ring) => ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)),
+    );
+  }
+  return [];
+}
+
+function pointInRing(lon: number, lat: number, ring: Coord[]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    const crosses = yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+export function interiorPoints(geometry: Geometry, count: number): Coord[] {
+  const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
+  if (!rings.length) return [];
+  const outer = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0]);
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const [lon, lat] of outer) {
+    minLon = Math.min(minLon, lon);
+    minLat = Math.min(minLat, lat);
+    maxLon = Math.max(maxLon, lon);
+    maxLat = Math.max(maxLat, lat);
+  }
+  const points: Coord[] = [];
+  const steps = Math.max(2, Math.ceil(Math.sqrt(count * 3)));
+  for (let y = 0; y < steps && points.length < count; y += 1) {
+    for (let x = 0; x < steps && points.length < count; x += 1) {
+      const lon = minLon + ((x + 0.5) / steps) * (maxLon - minLon);
+      const lat = minLat + ((y + 0.5) / steps) * (maxLat - minLat);
+      if (pointInRing(lon, lat, outer)) points.push([lon, lat]);
+    }
+  }
+  if (!points.length) {
+    const lon = outer.reduce((sum, point) => sum + point[0], 0) / outer.length;
+    const lat = outer.reduce((sum, point) => sum + point[1], 0) / outer.length;
+    points.push([lon, lat]);
+  }
+  return points;
+}
+
+export function nearestPoint(target: Coord, lines: Coord[][]): { point: Coord; line: number; index: number } | null {
+  let best: { point: Coord; line: number; index: number; dist: number } | null = null;
+  lines.forEach((coords, line) => {
+    coords.forEach((point, index) => {
+      const dist = Math.hypot(point[0] - target[0], point[1] - target[1]);
+      if (!best || dist < best.dist) best = { point, line, index, dist };
+    });
+  });
+  return best;
+}
+
+export function curve(from: Coord, to: Coord, bend = 0.18, steps = 10): Coord[] {
+  const mx = (from[0] + to[0]) / 2;
+  const my = (from[1] + to[1]) / 2;
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  const cx = mx - dy * bend;
+  const cy = my + dx * bend;
+  const out: Coord[] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const u = 1 - t;
+    out.push([u * u * from[0] + 2 * u * t * cx + t * t * to[0], u * u * from[1] + 2 * u * t * cy + t * t * to[1]]);
+  }
+  return out;
+}

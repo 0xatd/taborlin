@@ -133,7 +133,7 @@ export function stressForIso(isoId: string, flows: IsoFlow[]) {
 }
 
 export function particleSpeed(dollarsPerSec: number) {
-  return 0.0011 + 0.0054 * clamp01(dollarsPerSec / 2200);
+  return 0.0032 + 0.011 * clamp01(dollarsPerSec / 2200);
 }
 
 export function formatDollars(value: number) {

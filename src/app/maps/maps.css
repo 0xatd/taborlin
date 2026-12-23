@@ -302,11 +302,12 @@
   color: #d7f7ff;
 }
 .sandbox-marker.plant {
-  min-width: 8px;
+  min-width: 14px;
   padding: 0;
+  border: 0;
   border-radius: 50%;
-  border-color: #ffffff66;
-  box-shadow: 0 0 12px #ffffff33;
+  background: transparent;
+  box-shadow: none;
   z-index: 3;
 }
 .sandbox-flow-panel {

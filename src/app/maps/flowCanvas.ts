@@ -5,29 +5,52 @@ export type FlowLine = {
   speed: number;
 };
 
+export type FlowHub = {
+  id: string;
+  lon: number;
+  lat: number;
+  mw: number;
+  color: [number, number, number];
+  feeder: [number, number][];
+  rate: number;
+};
+
+export type FlowSink = {
+  id: string;
+  lon: number;
+  lat: number;
+  glow: number;
+  approach: [number, number][];
+};
+
 type ScreenPoint = { x: number; y: number };
 
-type ScreenLine = {
-  id: string;
-  congestion: number;
-  speed: number;
+type ScreenPath = {
   points: ScreenPoint[];
   lengths: number[];
   total: number;
 };
 
 type Particle = {
-  line: number;
+  kind: 'emit' | 'grid' | 'sink';
+  path: number;
   t: number;
-  prev?: ScreenPoint;
+  speed: number;
+  color: [number, number, number];
+};
+
+type Flash = {
+  x: number;
+  y: number;
+  age: number;
 };
 
 type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
 };
 
-const CYAN: [number, number, number] = [94, 231, 255];
-const WARM: [number, number, number] = [251, 146, 90];
+const CYAN: [number, number, number] = [126, 240, 255];
+const WARM: [number, number, number] = [255, 164, 92];
 
 function mix(a: [number, number, number], b: [number, number, number], t: number) {
   return [
@@ -51,19 +74,25 @@ function pathLength(points: ScreenPoint[]) {
   return { lengths, total };
 }
 
-function pointAt(line: ScreenLine, t: number): ScreenPoint {
-  if (line.points.length === 1 || line.total === 0) return line.points[0] ?? { x: 0, y: 0 };
-  const target = Math.max(0, Math.min(1, t)) * line.total;
+function pointAt(path: ScreenPath, t: number): ScreenPoint {
+  if (path.points.length === 1 || path.total === 0) return path.points[0] ?? { x: 0, y: 0 };
+  const target = Math.max(0, Math.min(1, t)) * path.total;
   let i = 1;
-  while (i < line.lengths.length && line.lengths[i] < target) i += 1;
-  const start = line.points[i - 1];
-  const end = line.points[i] ?? start;
-  const span = Math.max(0.0001, line.lengths[i] - line.lengths[i - 1]);
-  const local = (target - line.lengths[i - 1]) / span;
+  while (i < path.lengths.length && path.lengths[i] < target) i += 1;
+  const start = path.points[i - 1];
+  const end = path.points[i] ?? start;
+  const span = Math.max(0.0001, path.lengths[i] - path.lengths[i - 1]);
+  const local = (target - path.lengths[i - 1]) / span;
   return {
     x: start.x + (end.x - start.x) * local,
     y: start.y + (end.y - start.y) * local,
   };
+}
+
+function screenPath(coords: [number, number][], project: Projector['project']): ScreenPath {
+  const points = coords.map((coord) => project(coord));
+  const { lengths, total } = pathLength(points);
+  return { points, lengths, total };
 }
 
 export class FlowCanvas {
@@ -71,15 +100,24 @@ export class FlowCanvas {
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
   private lines: FlowLine[] = [];
-  private screen: ScreenLine[] = [];
+  private hubs: FlowHub[] = [];
+  private sinks: FlowSink[] = [];
+  private linePaths: ScreenPath[] = [];
+  private hubPaths: ScreenPath[] = [];
+  private sinkPaths: ScreenPath[] = [];
+  private hubScreen: { x: number; y: number; radius: number }[] = [];
   private particles: Particle[] = [];
+  private flashes: Flash[] = [];
   private frame = 0;
   private running = false;
   private interacting = false;
   private reduceMotion = false;
+  private generationOn = true;
+  private utilitiesOn = true;
   private width = 0;
   private height = 0;
   private dpr = 1;
+  private time = 0;
 
   constructor(canvas: HTMLCanvasElement, map: Projector) {
     const ctx = canvas.getContext('2d');
@@ -90,8 +128,10 @@ export class FlowCanvas {
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  setLines(lines: FlowLine[]) {
+  setScene(lines: FlowLine[], hubs: FlowHub[], sinks: FlowSink[]) {
     this.lines = lines;
+    this.hubs = hubs;
+    this.sinks = sinks;
     this.reproject();
     this.seed();
   }
@@ -103,12 +143,26 @@ export class FlowCanvas {
       line.congestion = next.congestion;
       line.speed = next.speed;
     }
-    for (const line of this.screen) {
-      const next = values.get(line.id);
-      if (!next) continue;
-      line.congestion = next.congestion;
-      line.speed = next.speed;
+  }
+
+  setHubRates(values: Map<string, number>) {
+    for (const hub of this.hubs) {
+      const next = values.get(hub.id);
+      if (next !== undefined) hub.rate = next;
     }
+  }
+
+  setHubOutput(values: Map<string, number>) {
+    for (const hub of this.hubs) {
+      const next = values.get(hub.id);
+      if (next !== undefined) hub.mw = next;
+    }
+    this.reproject();
+  }
+
+  setVisible(generationOn: boolean, utilitiesOn: boolean) {
+    this.generationOn = generationOn;
+    this.utilitiesOn = utilitiesOn;
   }
 
   resize() {
@@ -122,53 +176,45 @@ export class FlowCanvas {
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.clear();
     this.reproject();
+    this.seed();
     this.draw(false);
   }
 
   reproject() {
-    this.screen = this.lines.map((line) => {
-      const points = line.coords.map((coord) => this.map.project(coord));
-      const { lengths, total } = pathLength(points);
-      return {
-        id: line.id,
-        congestion: line.congestion,
-        speed: line.speed,
-        points,
-        lengths,
-        total,
-      };
+    this.linePaths = this.lines.map((line) => screenPath(line.coords, this.map.project));
+    this.hubPaths = this.hubs.map((hub) => screenPath(hub.feeder, this.map.project));
+    this.sinkPaths = this.sinks.map((sink) => screenPath(sink.approach, this.map.project));
+    this.hubScreen = this.hubs.map((hub) => {
+      const point = this.map.project([hub.lon, hub.lat]);
+      const radius = 7 + Math.sqrt(Math.max(hub.mw, 200)) * 0.11;
+      return { x: point.x, y: point.y, radius };
     });
-    if (this.particles.some((particle) => particle.line >= this.screen.length)) this.seed();
   }
 
   clear() {
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.ctx.clearRect(0, 0, this.width, this.height);
-    for (const particle of this.particles) particle.prev = undefined;
   }
 
   setInteracting(interacting: boolean) {
     this.interacting = interacting;
-    this.clear();
     this.reproject();
     this.draw(false);
   }
 
   syncFromMap() {
     this.reproject();
-    if (!this.interacting) return;
-    this.clear();
     this.draw(false);
   }
 
   start() {
     if (this.running) return;
     this.running = true;
-    const tick = () => {
+    const tick = (now: number) => {
       if (!this.running) return;
-      if (!this.interacting) this.draw(true);
+      this.time = now;
+      this.draw(!this.interacting);
       this.frame = requestAnimationFrame(tick);
     };
     this.frame = requestAnimationFrame(tick);
@@ -179,64 +225,161 @@ export class FlowCanvas {
     cancelAnimationFrame(this.frame);
   }
 
+  private budget() {
+    const area = this.width * this.height;
+    return Math.round(Math.min(2500, Math.max(1200, area / 480)));
+  }
+
   private seed() {
     const particles: Particle[] = [];
-    this.screen.forEach((line, index) => {
-      if (line.points.length < 2 || line.total < 8) return;
-      const count = line.total > 40 ? 2 : 1;
-      for (let i = 0; i < count; i += 1) {
-        particles.push({
-          line: index,
-          t: (i + Math.random()) / count,
-        });
-      }
-    });
-    this.particles = particles.slice(0, 1200);
+    const budget = this.budget();
+    const gridCount = Math.round(budget * 0.62);
+    const emitCount = Math.round(budget * 0.16);
+    const sinkCount = budget - gridCount - emitCount;
+
+    for (let i = 0; i < gridCount; i += 1) {
+      const path = i % Math.max(1, this.lines.length);
+      if (!this.linePaths[path] || this.linePaths[path].total < 8) continue;
+      particles.push({
+        kind: 'grid',
+        path,
+        t: Math.random(),
+        speed: this.lines[path]?.speed ?? 0.008,
+        color: CYAN,
+      });
+    }
+    for (let i = 0; i < emitCount && this.hubs.length; i += 1) {
+      const path = i % this.hubs.length;
+      particles.push({
+        kind: 'emit',
+        path,
+        t: Math.random(),
+        speed: 0.012 + (this.hubs[path]?.rate ?? 0.4) * 0.02,
+        color: this.hubs[path]?.color ?? CYAN,
+      });
+    }
+    for (let i = 0; i < sinkCount && this.sinks.length; i += 1) {
+      const path = i % this.sinks.length;
+      particles.push({
+        kind: 'sink',
+        path,
+        t: Math.random(),
+        speed: 0.01 + (this.sinks[path]?.glow ?? 0.2) * 0.02,
+        color: [167, 243, 208],
+      });
+    }
+    this.particles = particles;
   }
 
   private draw(advance: boolean) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    if (this.interacting || this.reduceMotion || !advance) {
-      ctx.clearRect(0, 0, this.width, this.height);
-    } else {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = 'rgba(0,0,0,0.1)';
-      ctx.fillRect(0, 0, this.width, this.height);
-    }
+    ctx.clearRect(0, 0, this.width, this.height);
     ctx.globalCompositeOperation = 'lighter';
 
+    if (this.generationOn) this.drawHubs();
+
     for (const particle of this.particles) {
-      const line = this.screen[particle.line];
-      if (!line || line.total < 8) continue;
-      if (advance && !this.reduceMotion && !this.interacting) {
-        particle.t += line.speed;
+      if (particle.kind === 'emit' && !this.generationOn) continue;
+      if (particle.kind === 'sink' && !this.utilitiesOn) continue;
+      const path =
+        particle.kind === 'grid'
+          ? this.linePaths[particle.path]
+          : particle.kind === 'emit'
+            ? this.hubPaths[particle.path]
+            : this.sinkPaths[particle.path];
+      if (!path || path.total < 4) continue;
+
+      const line = particle.kind === 'grid' ? this.lines[particle.path] : null;
+      const speed =
+        particle.kind === 'grid'
+          ? (line?.speed ?? particle.speed) * 2.4
+          : particle.speed * (particle.kind === 'emit' ? 1.15 : 1.05);
+      if (advance && !this.reduceMotion) {
+        particle.t += speed;
         if (particle.t > 1) {
           particle.t -= 1;
-          particle.prev = undefined;
+          if (particle.kind === 'sink') {
+            const end = path.points[path.points.length - 1];
+            if (end) this.flashes.push({ x: end.x, y: end.y, age: 0 });
+          }
         }
       }
-      const point = pointAt(line, particle.t);
-      const color = mix(CYAN, WARM, Math.max(0, line.congestion - 0.12) / 0.88);
-      if (particle.prev && !this.interacting) {
-        ctx.beginPath();
-        ctx.strokeStyle = rgba(color, 0.26 + line.congestion * 0.2);
-        ctx.lineWidth = 1.5;
-        ctx.lineCap = 'round';
-        ctx.moveTo(particle.prev.x, particle.prev.y);
-        ctx.lineTo(point.x, point.y);
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.fillStyle = rgba(color, 0.2 + line.congestion * 0.12);
-      ctx.arc(point.x, point.y, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.fillStyle = rgba(color, 0.95);
-      ctx.arc(point.x, point.y, 0.85, 0, Math.PI * 2);
-      ctx.fill();
-      particle.prev = this.interacting ? undefined : point;
+
+      const head = pointAt(path, particle.t);
+      const tailSpan = particle.kind === 'grid' ? 34 : 22;
+      const tailT = Math.max(0, particle.t - Math.min(0.16, tailSpan / Math.max(path.total, tailSpan)));
+      const tail = pointAt(path, tailT);
+      const congestion = line?.congestion ?? 0;
+      const color =
+        particle.kind === 'grid'
+          ? mix(CYAN, WARM, Math.max(0, congestion - 0.08) / 0.92)
+          : particle.kind === 'sink'
+            ? ([186, 255, 214] as [number, number, number])
+            : particle.color;
+      this.drawComet(tail, head, color, particle.kind === 'grid' ? 2.5 : 1.8);
     }
+
+    this.drawFlashes(advance);
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  private drawHubs() {
+    const ctx = this.ctx;
+    const breath = 1 + Math.sin(this.time / 700) * 0.08;
+    this.hubs.forEach((hub, index) => {
+      const screen = this.hubScreen[index];
+      if (!screen) return;
+      const radius = screen.radius * breath * (0.92 + hub.rate * 0.2);
+      const glow = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, radius * 2.4);
+      glow.addColorStop(0, rgba(hub.color, 0.95));
+      glow.addColorStop(0.18, rgba(hub.color, 0.55));
+      glow.addColorStop(0.55, rgba(hub.color, 0.16));
+      glow.addColorStop(1, rgba(hub.color, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, radius * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, Math.max(1.4, radius * 0.22), 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  private drawComet(tail: ScreenPoint, head: ScreenPoint, color: [number, number, number], width: number) {
+    const ctx = this.ctx;
+    const gradient = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+    gradient.addColorStop(0, rgba(color, 0.05));
+    gradient.addColorStop(0.45, rgba(color, 0.55));
+    gradient.addColorStop(1, rgba(color, 1));
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
+    ctx.fillStyle = rgba(color, 0.95);
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, width * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  private drawFlashes(advance: boolean) {
+    const ctx = this.ctx;
+    this.flashes = this.flashes.filter((flash) => flash.age < 1);
+    for (const flash of this.flashes) {
+      if (advance && !this.reduceMotion) flash.age += 0.08;
+      const radius = 3 + flash.age * 10;
+      const glow = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, radius);
+      glow.addColorStop(0, `rgba(220,255,240,${0.55 * (1 - flash.age)})`);
+      glow.addColorStop(1, 'rgba(220,255,240,0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.flashes.length > 80) this.flashes.splice(0, this.flashes.length - 80);
   }
 }

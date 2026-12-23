@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from './basemap';
-import { FlowCanvas, type FlowLine } from './flowCanvas';
-import { fuelColor, fuelLabel } from './plants';
+import { FlowCanvas, type FlowHub, type FlowLine, type FlowSink } from './flowCanvas';
+import { curve, interiorPoints, nearestPoint } from './geo';
+import { fuelColor, fuelLabel, powerPlants } from './plants';
 import {
   dollarsPerSecForIso,
   formatDollars,
@@ -112,7 +113,12 @@ function pathLength(coords: [number, number][]) {
 }
 
 function nodeSize(mw: number) {
-  return Math.round(8 + Math.sqrt(Math.max(mw, 200)) * 0.16);
+  return Math.round(10 + Math.sqrt(Math.max(mw, 200)) * 0.12);
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const value = hex.replace('#', '');
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
 }
 
 export function GridSandbox() {
@@ -210,6 +216,8 @@ export function GridSandbox() {
           style: editorialBasemap as never,
           center: [-96.5, 38.2],
           zoom: 3.48,
+          minZoom: 3.15,
+          maxZoom: 8.5,
           attributionControl: { compact: true },
         });
         mapRef.current = map as unknown as MapApi;
@@ -217,9 +225,6 @@ export function GridSandbox() {
         map.on('load', () => {
           map.setPadding({ top: 18, right: 310, bottom: 92, left: 28 });
           if (!cancelled) setMapReady(true);
-        });
-        map.on('error', (event) => {
-          if (!cancelled && !map.loaded() && event?.error) setMapError(true);
         });
       } catch {
         if (!cancelled) setMapError(true);
@@ -433,8 +438,16 @@ export function GridSandbox() {
           'fill-opacity': [
             'case',
             ['boolean', ['feature-state', 'hover'], false],
-            0.28,
-            ['+', 0.08, ['*', ['get', 'glow'], 0.16]],
+            0.34,
+            [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              3,
+              ['+', 0.22, ['*', ['get', 'glow'], 0.22]],
+              6.5,
+              ['+', 0.32, ['*', ['get', 'glow'], 0.28]],
+            ],
           ],
         },
       });
@@ -445,7 +458,7 @@ export function GridSandbox() {
         paint: {
           'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#e2e8f0', '#94a3b8'],
           'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.4],
-          'line-opacity': 0.55,
+          'line-opacity': 0.72,
         },
       });
       map.on('mousemove', 'utility-fill', (event) => {
@@ -532,7 +545,17 @@ export function GridSandbox() {
     const map = mapRef.current;
     const canvas = flowNode.current;
     if (!map || !canvas || !mapReady) return;
-    const flow = flowRef.current ?? new FlowCanvas(canvas, map);
+    const flow =
+      flowRef.current ??
+      new FlowCanvas(canvas, {
+        project: (lngLat) => {
+          try {
+            return map.project(lngLat);
+          } catch {
+            return { x: 0, y: 0 };
+          }
+        },
+      });
     flowRef.current = flow;
     flow.resize();
     requestAnimationFrame(() => flow.resize());
@@ -552,10 +575,43 @@ export function GridSandbox() {
         })
         .filter((item) => item.coords.length > 1)
         .sort((a, b) => b.voltage - a.voltage || b.length - a.length)
-        .slice(0, 460);
+        .slice(0, 1400);
       sampled.push(...ranked);
     }
-    flow.setLines(sampled);
+    const lineCoordsList = sampled.map((line) => line.coords);
+    const hubs: FlowHub[] = powerPlants.map((plant) => {
+      const nearest = nearestPoint([plant.lon, plant.lat], lineCoordsList);
+      return {
+        id: plant.id,
+        lon: plant.lon,
+        lat: plant.lat,
+        mw: plant.mw,
+        color: hexRgb(fuelColor[plant.fuel]),
+        feeder: nearest ? curve([plant.lon, plant.lat], nearest.point, 0.12, 8) : [[plant.lon, plant.lat]],
+        rate: 0.45,
+      };
+    });
+    const sinks: FlowSink[] = [];
+    if (utilities) {
+      for (const feature of utilities.features) {
+        const points = interiorPoints(feature.geometry, 3);
+        for (const point of points) {
+          const nearest = nearestPoint(point, lineCoordsList);
+          if (!nearest || Math.hypot(nearest.point[0] - point[0], nearest.point[1] - point[1]) > 2.4) continue;
+          sinks.push({
+            id: String(feature.properties.OBJECTID_1 ?? sinks.length) + '-' + sinks.length,
+            lon: point[0],
+            lat: point[1],
+            glow: 0.25,
+            approach: curve(nearest.point, point, 0.22, 9),
+          });
+          if (sinks.length >= 900) break;
+        }
+        if (sinks.length >= 900) break;
+      }
+    }
+    flow.setScene(sampled, hubs, sinks);
+    flow.setVisible(generationOn, utilitiesVisible);
     flow.start();
 
     const onMoveStart = () => flow.setInteracting(true);
@@ -571,7 +627,7 @@ export function GridSandbox() {
     return () => {
       flow.stop();
     };
-  }, [mapReady, transmissionBase]);
+  }, [generationOn, mapReady, transmissionBase, utilities, utilitiesVisible]);
 
   useEffect(() => {
     const flow = flowRef.current;
@@ -587,7 +643,16 @@ export function GridSandbox() {
       });
     }
     flow.setFlow(values);
-  }, [flows, transmissionBase]);
+    const rates = new Map<string, number>();
+    const output = new Map<string, number>();
+    for (const plant of plants) {
+      rates.set(plant.id, Math.min(1, dollarsPerSecForIso(plant.isoId, flows) / 1800));
+      output.set(plant.id, plant.outputMw);
+    }
+    flow.setHubRates(rates);
+    flow.setHubOutput(output);
+    flow.setVisible(generationOn, utilitiesVisible);
+  }, [flows, generationOn, plants, transmissionBase, utilitiesVisible]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -604,7 +669,6 @@ export function GridSandbox() {
       button.className = 'sandbox-marker plant fuel-' + plant.fuel;
       button.style.width = size + 'px';
       button.style.height = size + 'px';
-      button.style.background = fuelColor[plant.fuel];
       button.setAttribute('aria-label', plant.name + ' ' + fuelLabel[plant.fuel]);
       button.title = plant.name + ' · ' + fuelLabel[plant.fuel] + ' · ' + plant.outputMw.toLocaleString() + ' MW';
       button.addEventListener('click', (event) => {
