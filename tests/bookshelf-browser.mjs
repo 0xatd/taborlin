@@ -49,8 +49,8 @@ test('the homepage links to the public shelf and individual books can be shared'
   assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('href'), '/maps');
   assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('title'), 'Maps');
   assert.equal(await page.locator('.desk-globe img').getAttribute('src'), '/images/antique-globe.png');
-  assert.equal(await page.getByRole('link', { name: 'Open the site map' }).getAttribute('href'), '/sitemap');
-  assert.equal(await page.getByRole('link', { name: 'Open the site map' }).getAttribute('title'), 'Site map');
+  assert.equal(await page.getByRole('link', { name: 'Open the blueprint' }).getAttribute('href'), '/blueprint');
+  assert.equal(await page.getByRole('link', { name: 'Open the blueprint' }).getAttribute('title'), 'Blueprint');
   assert.equal(await page.locator('.rolled-blueprints img').getAttribute('src'), '/images/rolled-blueprints.png');
   const globeBox = await page.locator('.desk-globe').boundingBox();
   const duneBox = await page.locator('.journeys button[title="Dune"]').boundingBox();
