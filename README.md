@@ -39,7 +39,7 @@ access for live data.
 
 ## Bookshelf
 
-A small framed topographic print on the second shelf opens the gallery at `/maps`. That page keeps the existing wind explorer in one tab and adds a WebGL sandbox in the other. The sandbox tells one grid story: major plants generate power, 230 kV+ HIFLD lines carry it, and local utility territories receive it. Particle speed follows illustrative wholesale dollars per second for PJM, ERCOT, MISO, CAISO, ISO-NE, NYISO, and SPP. A 72-hour scrubber can play a normal day, a Northeast cold snap, or a Texas heat dome.
+A small desk globe on the second shelf opens the directory at `/maps`. From there, `wind/` opens the existing wind explorer and `us-grid/` opens the US Electric Grid map. The grid map tells one story: major plants generate power, 230 kV+ HIFLD lines carry it, and hidden demand sinks receive it. Particle speed follows illustrative wholesale dollars per second for PJM, ERCOT, MISO, CAISO, ISO-NE, NYISO, and SPP. A 72-hour scrubber can play a normal day, a Northeast cold snap, or a Texas heat dome.
 
 The homepage footer links to the read-only shelf at `/bookshelf`. Each volume
 has a shareable fragment such as `/bookshelf#the-hobbit`. Edit the public

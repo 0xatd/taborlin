@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { MapsGallery } from './MapsGallery';
+import { MapsDirectory } from './MapsDirectory';
 import './maps.css';
 
-const description = 'A gallery of the wind map and a U.S. electric grid sandbox from generation to local utilities.';
+const description = 'A directory of the wind map and the U.S. electric grid map.';
 
 export const metadata: Metadata = {
   title: { absolute: 'Maps | Taborlin' },
@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 
 export default function MapsPage() {
   return (
-    <Suspense fallback={<div className="maps-page" />}>
-      <MapsGallery />
+    <Suspense fallback={<div className="maps-directory" />}>
+      <MapsDirectory />
     </Suspense>
   );
 }

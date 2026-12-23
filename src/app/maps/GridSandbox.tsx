@@ -202,6 +202,10 @@ export function GridSandbox() {
       try {
         const maplibre = await import('maplibre-gl');
         if (cancelled || !mapNode.current) return;
+        if (mapNode.current.clientHeight < 2) {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+          if (cancelled || !mapNode.current) return;
+        }
         maplibre.setWorkerUrl('/maplibre-gl-worker.mjs');
         const map = new maplibre.Map({
           container: mapNode.current,
@@ -215,6 +219,7 @@ export function GridSandbox() {
         mapRef.current = map as unknown as MapApi;
         markerLib.current = maplibre as unknown as NonNullable<typeof markerLib.current>;
         map.on('load', () => {
+          map.resize();
           map.setPadding({ top: 18, right: 310, bottom: 92, left: 28 });
           if (!cancelled) setMapReady(true);
         });
@@ -229,8 +234,11 @@ export function GridSandbox() {
       flowRef.current?.resize();
     };
     window.addEventListener('resize', resize);
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
     return () => {
       cancelled = true;
+      observer.disconnect();
       window.removeEventListener('resize', resize);
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];

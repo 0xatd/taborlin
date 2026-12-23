@@ -23,20 +23,29 @@ async function visit(t, path) {
 test('the second shelf framed map opens the gallery', async (t) => {
   const page = await visit(t, '/bookshelf');
   await page.locator('.cabinet').waitFor();
-  const frame = page.getByRole('link', { name: 'Open the map gallery' });
+  const frame = page.getByRole('link', { name: 'Open the maps directory' });
   assert.equal(await frame.getAttribute('href'), '/maps');
   await frame.scrollIntoViewIfNeeded();
   await frame.click();
   await page.waitForURL(base + '/maps');
   await page.getByRole('heading', { name: 'Maps' }).waitFor();
+  await page.getByRole('link', { name: '← /bookshelf' }).waitFor();
+  assert.equal(await page.getByRole('link', { name: /wind\// }).getAttribute('href'), '/maps/wind');
+  assert.equal(await page.getByRole('link', { name: /us-grid\// }).getAttribute('href'), '/maps/us-grid');
 });
 
-test('the gallery switches between the wind map and the grid sandbox', async (t) => {
+test('the directory opens the wind map and the grid map', async (t) => {
   const page = await visit(t, '/maps');
-  await page.getByRole('tab', { name: 'Wind' }).waitFor();
+  await page.getByRole('heading', { name: 'Maps' }).waitFor();
+  await page.locator('.maps-rain').waitFor();
+  await page.getByRole('link', { name: /wind\// }).click();
+  await page.waitForURL(base + '/maps/wind');
   assert.equal(await page.locator('iframe[title="Wind map"]').getAttribute('src'), '/?wind=map');
-  await page.getByRole('tab', { name: 'Sandbox' }).click();
-  await page.waitForURL(/\/maps\?view=degree/);
+  await page.getByRole('link', { name: '← /maps' }).click();
+  await page.waitForURL(base + '/maps');
+
+  await page.getByRole('link', { name: /us-grid\// }).click();
+  await page.waitForURL(base + '/maps/us-grid');
   await page.locator('.sandbox-map canvas').waitFor();
   await page.locator('.sandbox-flow').waitFor();
   await page.locator('.sandbox-marker.plant').first().waitFor();
@@ -60,4 +69,6 @@ test('the gallery switches between the wind map and the grid sandbox', async (t)
   await page.locator('.sandbox-flow-panel').getByRole('button', { name: /PJM/ }).click();
   await page.getByRole('heading', { name: 'PJM' }).waitFor();
   assert.match(await page.locator('.sandbox-card').innerText(), /\/sec/);
+  await page.getByRole('link', { name: '← /maps' }).click();
+  await page.waitForURL(base + '/maps');
 });

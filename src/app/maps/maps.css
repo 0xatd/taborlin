@@ -1,3 +1,98 @@
+.maps-directory {
+  position: relative;
+  min-height: 100dvh;
+  background: #05080d;
+  color: #d7f7ff;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.maps-rain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.maps-directory-panel {
+  position: relative;
+  z-index: 1;
+  width: min(640px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 18vh 0 48px;
+}
+.maps-back,
+.map-shell-back {
+  color: #7dd3fc;
+  text-decoration: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.maps-back:hover,
+.map-shell-back:hover,
+.maps-directory-panel a:hover .maps-folder {
+  color: #e0f2fe;
+}
+.maps-directory-panel h1 {
+  margin: 28px 0 4px;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: #f0fdff;
+}
+.maps-directory-path {
+  margin: 0 0 28px;
+  color: #67e8f9;
+  font-size: 14px;
+}
+.maps-directory-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+.maps-directory-panel a {
+  display: grid;
+  gap: 4px;
+  text-decoration: none;
+  color: inherit;
+}
+.maps-folder {
+  color: #67e8f9;
+  font-size: 20px;
+}
+.maps-folder-detail {
+  color: #9fb4c3;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.map-shell {
+  position: relative;
+  height: 100dvh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #05080d;
+}
+.map-shell-back {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  background: rgba(5, 8, 13, 0.72);
+}
+.map-shell .wind-embed,
+.map-shell .sandbox,
+.map-shell .sandbox-stage {
+  height: 100%;
+  min-height: 100%;
+}
+.map-shell .sandbox-map,
+.map-shell .sandbox-flow {
+  width: 100%;
+  height: 100%;
+}
 .maps-page {
   min-height: 100dvh;
   background: #06060b;

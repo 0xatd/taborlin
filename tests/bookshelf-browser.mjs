@@ -49,7 +49,8 @@ test('the homepage links to the public shelf and individual books can be shared'
     'Ender’s Game',
     'Snow Crash',
   ]);
-  assert.equal(await page.getByRole('link', { name: 'Open the map gallery' }).getAttribute('href'), '/maps');
+  assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('href'), '/maps');
+  assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('title'), 'Maps');
   assert.deepEqual(await titles(page.locator('.classic-set button')), [
     'The Count of Monte Cristo',
     'King Arthur and His Knights of the Round Table',

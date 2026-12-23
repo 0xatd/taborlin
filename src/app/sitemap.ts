@@ -6,6 +6,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${baseUrl}/bookshelf`, changeFrequency: "monthly", priority: 0.5 },
     { url: `${baseUrl}/maps`, changeFrequency: 'weekly', priority: 0.4 },
+    { url: `${baseUrl}/maps/wind`, changeFrequency: 'weekly', priority: 0.3 },
+    { url: `${baseUrl}/maps/us-grid`, changeFrequency: 'weekly', priority: 0.3 },
     { url: `${baseUrl}/soshi`, changeFrequency: 'monthly', priority: 0.7 },
     {
       url: baseUrl,
