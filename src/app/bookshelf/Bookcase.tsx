@@ -6,6 +6,7 @@ import { edition, landscapePosition } from './editions';
 import { shelf } from './shelves';
 import { Sign, type lamps } from './Sign';
 import { DeskGlobe } from './DeskGlobe';
+import { RolledBlueprints } from './RolledBlueprints';
 
 type PickBook = (book: Book) => void;
 type Style = CSSProperties & Record<'--cloth' | '--foil' | '--height' | '--width', string>;
@@ -315,8 +316,11 @@ export function Bookcase({ open }: { open: PickBook }) {
           {face(journeys[1])}
         </Bay>
       </div>
-      <div className="plank">
-        <Bay name="classic-set">{classics.map(face)}</Bay>
+      <div className="plank blueprints-shelf">
+        <Bay name="classic-set">
+          {classics.map(face)}
+          <RolledBlueprints />
+        </Bay>
         <Bay name="tarzan" label="Tarzan">
           {face(jungle[0])}
           {art(jungle.slice(1, 6), 5)}
