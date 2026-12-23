@@ -8,7 +8,7 @@ const BASE =
 
 function pageUrl(offset: number) {
   const params = new URLSearchParams({
-    where: 'VOLTAGE >= 345',
+    where: 'VOLTAGE >= 230',
     outFields: 'OBJECTID,OWNER,VOLTAGE,VOLT_CLASS,SUB_1,SUB_2',
     returnGeometry: 'true',
     maxAllowableOffset: '0.05',
@@ -20,5 +20,9 @@ function pageUrl(offset: number) {
 }
 
 export async function GET() {
-  return proxyPagedGeoJson('transmission-lines-345', [pageUrl(0), pageUrl(2000)], fallbackTransmission);
+  return proxyPagedGeoJson(
+    'transmission-lines-230',
+    [pageUrl(0), pageUrl(2000), pageUrl(4000), pageUrl(6000), pageUrl(8000)],
+    fallbackTransmission,
+  );
 }

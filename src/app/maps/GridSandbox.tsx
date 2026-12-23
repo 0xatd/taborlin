@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from './basemap';
-import { FlowCanvas, type FlowHub, type FlowLine, type FlowSink } from './flowCanvas';
-import { curve, interiorPoints, nearestPoint } from './geo';
+import { FlowCanvas, hubRadius, type FlowHub, type FlowLine, type FlowSink } from './flowCanvas';
+import { curve, interiorPoints, nearestPoint, nearestPoints } from './geo';
 import { fuelColor, fuelLabel, powerPlants } from './plants';
 import {
   dollarsPerSecForIso,
@@ -113,7 +113,7 @@ function pathLength(coords: [number, number][]) {
 }
 
 function nodeSize(mw: number) {
-  return Math.round(10 + Math.sqrt(Math.max(mw, 200)) * 0.12);
+  return Math.round(16 + Math.min(10, hubRadius(mw) * 0.28));
 }
 
 function hexRgb(hex: string): [number, number, number] {
@@ -436,17 +436,22 @@ export function GridSandbox() {
             '#fb923c',
           ],
           'fill-opacity': [
-            'case',
-            ['boolean', ['feature-state', 'hover'], false],
-            0.34,
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            3,
             [
-              'interpolate',
-              ['linear'],
-              ['zoom'],
-              3,
-              ['+', 0.22, ['*', ['get', 'glow'], 0.22]],
-              6.5,
-              ['+', 0.32, ['*', ['get', 'glow'], 0.28]],
+              'case',
+              ['boolean', ['feature-state', 'hover'], false],
+              0.16,
+              ['+', 0.05, ['*', ['get', 'glow'], 0.08]],
+            ],
+            6.5,
+            [
+              'case',
+              ['boolean', ['feature-state', 'hover'], false],
+              0.22,
+              ['+', 0.08, ['*', ['get', 'glow'], 0.1]],
             ],
           ],
         },
@@ -502,8 +507,8 @@ export function GridSandbox() {
         source: 'transmission',
         paint: {
           'line-color': ['interpolate', ['linear'], ['get', 'congestion'], 0, '#155e75', 0.5, '#b45309', 1, '#be123c'],
-          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 3.2, 500, 4.4, 765, 5.8],
-          'line-opacity': 0.26,
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 1.6, 345, 3.4, 500, 4.6, 765, 6],
+          'line-opacity': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.14, 345, 0.28, 765, 0.34],
           'line-blur': 1.5,
         },
       });
@@ -513,8 +518,8 @@ export function GridSandbox() {
         source: 'transmission',
         paint: {
           'line-color': ['interpolate', ['linear'], ['get', 'congestion'], 0, '#67e8f9', 0.5, '#fdba74', 1, '#fb7185'],
-          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 345, 0.9, 500, 1.2, 765, 1.6],
-          'line-opacity': 0.9,
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.45, 345, 1, 500, 1.3, 765, 1.7],
+          'line-opacity': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.55, 345, 0.92, 765, 0.98],
         },
       });
       map.addLayer({
@@ -569,25 +574,28 @@ export function GridSandbox() {
             coords,
             congestion: 0,
             speed: particleSpeed(420),
-            voltage: Number(feature.properties.VOLTAGE ?? 345),
+            voltage: Number(feature.properties.VOLTAGE ?? 230),
             length: pathLength(coords),
           };
         })
         .filter((item) => item.coords.length > 1)
-        .sort((a, b) => b.voltage - a.voltage || b.length - a.length)
-        .slice(0, 1400);
-      sampled.push(...ranked);
+        .sort((a, b) => b.voltage - a.voltage || b.length - a.length);
+      const arteries = ranked.filter((item) => item.voltage >= 345).slice(0, 1200);
+      const feeders = ranked.filter((item) => item.voltage < 345).sort((a, b) => b.length - a.length).slice(0, 1000);
+      sampled.push(...arteries, ...feeders);
     }
     const lineCoordsList = sampled.map((line) => line.coords);
     const hubs: FlowHub[] = powerPlants.map((plant) => {
-      const nearest = nearestPoint([plant.lon, plant.lat], lineCoordsList);
+      const nearby = nearestPoints([plant.lon, plant.lat], lineCoordsList, 3);
       return {
         id: plant.id,
         lon: plant.lon,
         lat: plant.lat,
         mw: plant.mw,
         color: hexRgb(fuelColor[plant.fuel]),
-        feeder: nearest ? curve([plant.lon, plant.lat], nearest.point, 0.12, 8) : [[plant.lon, plant.lat]],
+        feeders: nearby.length
+          ? nearby.map((item, index) => curve([plant.lon, plant.lat], item.point, 0.1 + index * 0.08, 8))
+          : [[[plant.lon, plant.lat]]],
         rate: 0.45,
       };
     });
@@ -673,7 +681,20 @@ export function GridSandbox() {
       button.title = plant.name + ' · ' + fuelLabel[plant.fuel] + ' · ' + plant.outputMw.toLocaleString() + ' MW';
       button.addEventListener('click', (event) => {
         event.stopPropagation();
-        setSelection({ kind: 'plant', id: plant.id });
+        const rect = map.getCanvas().getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+        let nearest = plant;
+        let best = Infinity;
+        for (const candidate of plants) {
+          const point = map.project([candidate.lon, candidate.lat]);
+          const dist = Math.hypot(point.x - x, point.y - y);
+          if (dist < best) {
+            best = dist;
+            nearest = candidate;
+          }
+        }
+        setSelection({ kind: 'plant', id: nearest.id });
       });
       const marker = new lib.Marker({ element: button }).setLngLat([plant.lon, plant.lat]).addTo(map as never);
       markersRef.current.push(marker);

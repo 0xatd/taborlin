@@ -62,14 +62,21 @@ export function interiorPoints(geometry: Geometry, count: number): Coord[] {
 }
 
 export function nearestPoint(target: Coord, lines: Coord[][]): { point: Coord; line: number; index: number } | null {
-  let best: { point: Coord; line: number; index: number; dist: number } | null = null;
+  return nearestPoints(target, lines, 1)[0] ?? null;
+}
+
+export function nearestPoints(target: Coord, lines: Coord[][], count: number) {
+  const best: { point: Coord; line: number; index: number; dist: number }[] = [];
   lines.forEach((coords, line) => {
+    let local: { point: Coord; line: number; index: number; dist: number } | null = null;
     coords.forEach((point, index) => {
       const dist = Math.hypot(point[0] - target[0], point[1] - target[1]);
-      if (!best || dist < best.dist) best = { point, line, index, dist };
+      if (!local || dist < local.dist) local = { point, line, index, dist };
     });
+    if (!local) return;
+    best.push(local);
   });
-  return best;
+  return best.sort((a, b) => a.dist - b.dist).slice(0, count);
 }
 
 export function curve(from: Coord, to: Coord, bend = 0.18, steps = 10): Coord[] {

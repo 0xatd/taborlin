@@ -11,9 +11,14 @@ export type FlowHub = {
   lat: number;
   mw: number;
   color: [number, number, number];
-  feeder: [number, number][];
+  feeders: [number, number][][];
   rate: number;
 };
+
+export function hubRadius(mw: number) {
+  const t = Math.min(1, Math.sqrt(Math.max(mw, 180)) / Math.sqrt(7000));
+  return 4 + Math.pow(t, 1.35) * 28;
+}
 
 export type FlowSink = {
   id: string;
@@ -104,6 +109,7 @@ export class FlowCanvas {
   private sinks: FlowSink[] = [];
   private linePaths: ScreenPath[] = [];
   private hubPaths: ScreenPath[] = [];
+  private hubFeederStart: number[] = [];
   private sinkPaths: ScreenPath[] = [];
   private hubScreen: { x: number; y: number; radius: number }[] = [];
   private particles: Particle[] = [];
@@ -183,12 +189,17 @@ export class FlowCanvas {
 
   reproject() {
     this.linePaths = this.lines.map((line) => screenPath(line.coords, this.map.project));
-    this.hubPaths = this.hubs.map((hub) => screenPath(hub.feeder, this.map.project));
+    this.hubPaths = [];
+    this.hubFeederStart = [];
+    for (const hub of this.hubs) {
+      this.hubFeederStart.push(this.hubPaths.length);
+      const feeders = hub.feeders.length ? hub.feeders : [[[hub.lon, hub.lat]] as [number, number][]];
+      for (const feeder of feeders) this.hubPaths.push(screenPath(feeder, this.map.project));
+    }
     this.sinkPaths = this.sinks.map((sink) => screenPath(sink.approach, this.map.project));
     this.hubScreen = this.hubs.map((hub) => {
       const point = this.map.project([hub.lon, hub.lat]);
-      const radius = 7 + Math.sqrt(Math.max(hub.mw, 200)) * 0.11;
-      return { x: point.x, y: point.y, radius };
+      return { x: point.x, y: point.y, radius: hubRadius(hub.mw) };
     });
   }
 
@@ -227,15 +238,15 @@ export class FlowCanvas {
 
   private budget() {
     const area = this.width * this.height;
-    return Math.round(Math.min(2500, Math.max(1200, area / 480)));
+    return Math.round(Math.min(3600, Math.max(1800, area / 360)));
   }
 
   private seed() {
     const particles: Particle[] = [];
     const budget = this.budget();
-    const gridCount = Math.round(budget * 0.62);
-    const emitCount = Math.round(budget * 0.16);
-    const sinkCount = budget - gridCount - emitCount;
+    const emitCount = Math.max(this.hubs.length * 14, Math.round(budget * 0.42));
+    const gridCount = Math.round(budget * 0.38);
+    const sinkCount = Math.max(0, budget - gridCount);
 
     for (let i = 0; i < gridCount; i += 1) {
       const path = i % Math.max(1, this.lines.length);
@@ -248,14 +259,20 @@ export class FlowCanvas {
         color: CYAN,
       });
     }
-    for (let i = 0; i < emitCount && this.hubs.length; i += 1) {
-      const path = i % this.hubs.length;
-      particles.push({
-        kind: 'emit',
-        path,
-        t: Math.random(),
-        speed: 0.012 + (this.hubs[path]?.rate ?? 0.4) * 0.02,
-        color: this.hubs[path]?.color ?? CYAN,
+    if (this.hubs.length) {
+      const perHub = Math.max(12, Math.round(emitCount / this.hubs.length));
+      this.hubs.forEach((hub, hubIndex) => {
+        const start = this.hubFeederStart[hubIndex] ?? 0;
+        const feederCount = Math.max(1, hub.feeders.length);
+        for (let i = 0; i < perHub; i += 1) {
+          particles.push({
+            kind: 'emit',
+            path: start + (i % feederCount),
+            t: (i / perHub) * 0.28,
+            speed: 0.016 + hub.rate * 0.028,
+            color: hub.color,
+          });
+        }
       });
     }
     for (let i = 0; i < sinkCount && this.sinks.length; i += 1) {
@@ -307,7 +324,7 @@ export class FlowCanvas {
       }
 
       const head = pointAt(path, particle.t);
-      const tailSpan = particle.kind === 'grid' ? 34 : 22;
+      const tailSpan = particle.kind === 'emit' ? 28 : particle.kind === 'grid' ? 34 : 22;
       const tailT = Math.max(0, particle.t - Math.min(0.16, tailSpan / Math.max(path.total, tailSpan)));
       const tail = pointAt(path, tailT);
       const congestion = line?.congestion ?? 0;
@@ -317,7 +334,7 @@ export class FlowCanvas {
           : particle.kind === 'sink'
             ? ([186, 255, 214] as [number, number, number])
             : particle.color;
-      this.drawComet(tail, head, color, particle.kind === 'grid' ? 2.5 : 1.8);
+      this.drawComet(tail, head, color, particle.kind === 'emit' ? 2.8 : particle.kind === 'grid' ? 2.5 : 1.8);
     }
 
     this.drawFlashes(advance);
@@ -331,18 +348,19 @@ export class FlowCanvas {
       const screen = this.hubScreen[index];
       if (!screen) return;
       const radius = screen.radius * breath * (0.92 + hub.rate * 0.2);
-      const glow = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, radius * 2.4);
-      glow.addColorStop(0, rgba(hub.color, 0.95));
-      glow.addColorStop(0.18, rgba(hub.color, 0.55));
-      glow.addColorStop(0.55, rgba(hub.color, 0.16));
+      const halo = radius * (screen.radius > 16 ? 2.1 : 2.6);
+      const glow = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, halo);
+      glow.addColorStop(0, rgba(hub.color, 1));
+      glow.addColorStop(0.16, rgba(hub.color, 0.72));
+      glow.addColorStop(0.48, rgba(hub.color, 0.22));
       glow.addColorStop(1, rgba(hub.color, 0));
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y, radius * 2.4, 0, Math.PI * 2);
+      ctx.arc(screen.x, screen.y, halo, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
       ctx.beginPath();
-      ctx.arc(screen.x, screen.y, Math.max(1.4, radius * 0.22), 0, Math.PI * 2);
+      ctx.arc(screen.x, screen.y, Math.max(1.2, radius * 0.18), 0, Math.PI * 2);
       ctx.fill();
     });
   }

@@ -50,8 +50,8 @@ test('the gallery switches between the wind map and the grid sandbox', async (t)
   await page.getByRole('button', { name: 'Normal Day' }).waitFor();
   await page.getByRole('button', { name: 'Northeast Cold Snap' }).waitFor();
   await page.getByRole('button', { name: 'Texas Heat Dome' }).waitFor();
-  await page.getByRole('button', { name: /Diablo Canyon Nuclear/ }).click({ force: true });
-  await page.getByRole('heading', { name: 'Diablo Canyon' }).waitFor();
+  await page.getByRole('button', { name: /Grand Coulee Hydro/ }).click({ force: true });
+  await page.getByRole('heading', { name: 'Grand Coulee' }).waitFor();
   assert.match(await page.locator('.sandbox-card').innerText(), /MW/);
   await page.getByRole('button', { name: 'Northeast Cold Snap' }).click();
   await page.locator('.sandbox-scrub input').fill('48');
