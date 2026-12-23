@@ -2,7 +2,7 @@
   position: relative;
   min-height: 100dvh;
   background: #000000;
-  color: #e8fff0;
+  color: #f0f9ff;
   overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -19,13 +19,13 @@
   width: min(560px, calc(100% - 32px));
   margin: 16vh auto 48px;
   padding: 26px 28px 30px;
-  border: 1px solid rgba(0, 255, 65, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.28);
   border-radius: 14px;
-  background: rgba(2, 6, 4, 0.82);
+  background: rgba(2, 6, 12, 0.82);
   box-shadow:
-    0 0 0 1px rgba(232, 255, 240, 0.04),
+    0 0 0 1px rgba(240, 249, 255, 0.04),
     0 18px 48px rgba(0, 0, 0, 0.62),
-    0 0 36px rgba(0, 255, 65, 0.08);
+    0 0 36px rgba(56, 189, 248, 0.08);
   backdrop-filter: blur(12px);
 }
 .maps-back,
@@ -35,14 +35,14 @@
   font-size: 13px;
 }
 .maps-back {
-  color: #86efac;
+  color: #7dd3fc;
 }
 .map-shell-back {
   color: #7dd3fc;
 }
 .maps-back:hover,
 .maps-directory-panel a:hover .maps-folder {
-  color: #e8fff0;
+  color: #f0f9ff;
 }
 .map-shell-back:hover {
   color: #e0f2fe;
@@ -52,11 +52,11 @@
   font-size: 28px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: #e8fff0;
+  color: #f0f9ff;
 }
 .maps-directory-path {
   margin: 0 0 24px;
-  color: #00ff41;
+  color: #38bdf8;
   font-size: 14px;
 }
 .maps-directory-panel ul {
@@ -73,11 +73,11 @@
   color: inherit;
 }
 .maps-folder {
-  color: #4ade80;
+  color: #7dd3fc;
   font-size: 20px;
 }
 .maps-folder-detail {
-  color: #b7d4c0;
+  color: #9fb4c3;
   font-size: 13px;
   line-height: 1.45;
 }
