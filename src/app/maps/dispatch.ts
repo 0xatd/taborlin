@@ -1,0 +1,307 @@
+import { curve, type Coord } from './geo';
+import {
+  nearestNode,
+  pathFromSearch,
+  searchFrom,
+  type FlowGraph,
+  type GraphSearch,
+} from './gridGraph';
+import { isoForPoint, type Scenario, type StoryHour } from './sandbox';
+import { daylightFactor } from './terminator';
+import type { Fuel, PowerPlant } from './plants';
+import type { UtilityDemand } from './demand';
+import {
+  applyScenarioWeather,
+  interpolateWeather,
+  solarCloudFactor,
+  windPowerFactor,
+  type WeatherForecast,
+} from './weather';
+
+export type PlantDispatch = PowerPlant & {
+  outputMw: number;
+  pullMw: number;
+  servedUtilityIds: string[];
+};
+
+export type FlowJourney = {
+  plantId: string;
+  utilityId: string;
+  path: Coord[];
+  mw: number;
+  edgeIds: string[];
+};
+
+export type DispatchState = {
+  plants: PlantDispatch[];
+  journeys: FlowJourney[];
+  plantToUtilities: Map<string, string[]>;
+  utilityToPlants: Map<string, string[]>;
+  corridorMw: Map<string, number>;
+  corridorCongestion: Map<string, number>;
+  utilityCorridors: Map<string, string[]>;
+  plantCorridors: Map<string, string[]>;
+};
+
+function hash01(value: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) / 4294967295;
+}
+
+function voltageCapacity(voltage: number) {
+  if (voltage >= 765) return 2400;
+  if (voltage >= 500) return 1500;
+  if (voltage >= 345) return 900;
+  return 420;
+}
+
+function regionOfUtility(utility: UtilityDemand) {
+  return isoForPoint(utility.lon, utility.lat);
+}
+
+function hydroFactor(plant: PowerPlant, storyHour: StoryHour) {
+  return 0.74 + 0.05 * Math.sin(storyHour * 0.11 + hash01(plant.id) * 3);
+}
+
+function nuclearFactor(plant: PowerPlant, storyHour: StoryHour) {
+  return 0.93 + 0.02 * Math.sin(storyHour * 0.07 + hash01(plant.id) * 2);
+}
+
+function plantWeather(
+  plant: PowerPlant,
+  forecast: WeatherForecast | null,
+  scenario: Scenario,
+  storyHour: StoryHour,
+  weatherMs: number,
+) {
+  const raw = interpolateWeather(forecast, plant.lon, plant.lat, weatherMs);
+  return applyScenarioWeather(raw, plant.lon, plant.lat, scenario, storyHour);
+}
+
+function resourceOutput(
+  plant: PowerPlant,
+  scenario: Scenario,
+  storyHour: StoryHour,
+  utcMs: number,
+  forecast: WeatherForecast | null,
+  weatherMs: number,
+) {
+  const date = new Date(utcMs);
+  const weather = plantWeather(plant, forecast, scenario, storyHour, weatherMs);
+  if (plant.fuel === 'nuclear') return plant.mw * nuclearFactor(plant, storyHour);
+  if (plant.fuel === 'hydro') return plant.mw * hydroFactor(plant, storyHour);
+  if (plant.fuel === 'solar') {
+    const winterSoft = date.getUTCMonth() === 11 || date.getUTCMonth() <= 1 ? 0.78 : 1;
+    return plant.mw * Math.max(0.01, daylightFactor(plant.lat, plant.lon, date) * solarCloudFactor(weather.cloud) * winterSoft);
+  }
+  if (plant.fuel === 'wind') return plant.mw * windPowerFactor(weather.windMph);
+  return plant.mw * 0.28;
+}
+
+function geoDist(a: Coord, b: Coord) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+function plantScore(
+  plant: PowerPlant,
+  utility: UtilityDemand,
+  graph: FlowGraph | null,
+  searches: Map<string, GraphSearch>,
+) {
+  const search = searches.get(plant.id);
+  if (graph && search && graph.nodes.length) {
+    const node = nearestNode(graph.nodes, [utility.lon, utility.lat]);
+    const dist = search.dist[node];
+    if (Number.isFinite(dist)) return dist + 0.04;
+  }
+  return geoDist([plant.lon, plant.lat], [utility.lon, utility.lat]) * 1.35;
+}
+
+export function runDispatch(
+  plants: PowerPlant[],
+  utilities: UtilityDemand[],
+  graph: FlowGraph | null,
+  scenario: Scenario,
+  storyHour: StoryHour,
+  utcMs: number,
+  forecast: WeatherForecast | null,
+  weatherMs: number,
+): DispatchState {
+  const searches = new Map<string, GraphSearch>();
+  if (graph?.nodes.length) {
+    plants.forEach((plant, index) => {
+      const entry = graph.routes[index]?.entry ?? nearestNode(graph.nodes, [plant.lon, plant.lat]);
+      searches.set(plant.id, searchFrom(graph, entry));
+    });
+  }
+
+  const regionalDemand = new Map<string, number>();
+  for (const utility of utilities) {
+    const region = regionOfUtility(utility);
+    regionalDemand.set(region, (regionalDemand.get(region) ?? 0) + utility.demandMw);
+  }
+
+  const resource = new Map<string, number>();
+  const regionalSupply = new Map<string, number>();
+  for (const plant of plants) {
+    const output = resourceOutput(plant, scenario, storyHour, utcMs, forecast, weatherMs);
+    resource.set(plant.id, output);
+    if (plant.fuel !== 'gas') {
+      regionalSupply.set(plant.isoId, (regionalSupply.get(plant.isoId) ?? 0) + output);
+    }
+  }
+
+  const gasPlants = plants.filter((plant) => plant.fuel === 'gas');
+  const gasNameplate = new Map<string, number>();
+  for (const plant of gasPlants) {
+    gasNameplate.set(plant.isoId, (gasNameplate.get(plant.isoId) ?? 0) + plant.mw);
+  }
+
+  const gasTarget = new Map<string, number>();
+  for (const plant of gasPlants) {
+    const demand = regionalDemand.get(plant.isoId) ?? 0;
+    const mustRun = regionalSupply.get(plant.isoId) ?? 0;
+    const residual = Math.max(0, demand - mustRun);
+    const fleet = Math.max(1, gasNameplate.get(plant.isoId) ?? plant.mw);
+    const share = residual * (plant.mw / fleet);
+    const floor = plant.mw * (scenario === 'live' ? 0.26 : 0.34);
+    const stressBoost = scenario === 'live' ? 1 : 1.08 + 0.18 * Math.min(1, storyHour / 72);
+    gasTarget.set(plant.id, Math.min(plant.mw, Math.max(floor, share * stressBoost)));
+  }
+
+  const rankedUtilities = utilities
+    .filter((utility) => utility.demandMw > 0.4)
+    .sort((a, b) => b.demandMw - a.demandMw);
+  const flowUtilities = new Set(rankedUtilities.slice(0, 220).map((utility) => utility.id));
+
+  const plantToUtilities = new Map<string, string[]>();
+  const utilityToPlants = new Map<string, string[]>();
+  const plantPull = new Map<string, number>();
+  const assignments: { plant: PowerPlant; utility: UtilityDemand; mw: number }[] = [];
+
+  for (const utility of rankedUtilities) {
+    const scored = plants
+      .map((plant) => ({ plant, score: plantScore(plant, utility, graph, searches) }))
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 4);
+    const weights = scored.map((item, index) => {
+      const merit = item.plant.fuel === 'gas' ? 0.72 : item.plant.fuel === 'solar' ? 0.9 : 1.15;
+      return merit / (0.18 + item.score) / (index + 1);
+    });
+    const total = weights.reduce((sum, value) => sum + value, 0) || 1;
+    const chosen: string[] = [];
+    scored.forEach((item, index) => {
+      const mw = utility.demandMw * (weights[index] / total);
+      if (mw < 0.8) return;
+      assignments.push({ plant: item.plant, utility, mw });
+      chosen.push(item.plant.id);
+      plantPull.set(item.plant.id, (plantPull.get(item.plant.id) ?? 0) + mw);
+      const served = plantToUtilities.get(item.plant.id) ?? [];
+      if (!served.includes(utility.id)) served.push(utility.id);
+      plantToUtilities.set(item.plant.id, served);
+    });
+    utilityToPlants.set(utility.id, chosen);
+  }
+
+  const dispatched: PlantDispatch[] = plants.map((plant) => {
+    const pullMw = plantPull.get(plant.id) ?? 0;
+    let outputMw = resource.get(plant.id) ?? plant.mw * 0.5;
+    if (plant.fuel === 'gas') {
+      const target = gasTarget.get(plant.id) ?? plant.mw * 0.3;
+      const pulled = Math.min(plant.mw, Math.max(target, pullMw * 0.92));
+      outputMw = pulled;
+    } else if (plant.fuel === 'nuclear' || plant.fuel === 'hydro') {
+      outputMw = Math.min(plant.mw, outputMw);
+    } else {
+      outputMw = Math.min(plant.mw, Math.max(outputMw, Math.min(plant.mw * 0.08, pullMw)));
+    }
+    return {
+      ...plant,
+      outputMw: Math.round(outputMw),
+      pullMw: Math.round(pullMw),
+      servedUtilityIds: plantToUtilities.get(plant.id) ?? [],
+    };
+  });
+
+  const outputById = new Map(dispatched.map((plant) => [plant.id, plant.outputMw]));
+  const journeys: FlowJourney[] = [];
+  const corridorMw = new Map<string, number>();
+  const utilityCorridors = new Map<string, string[]>();
+  const plantCorridors = new Map<string, string[]>();
+
+  const addCorridor = (map: Map<string, string[]>, key: string, edgeId: string) => {
+    const list = map.get(key) ?? [];
+    if (!list.includes(edgeId)) list.push(edgeId);
+    map.set(key, list);
+  };
+
+  for (const assignment of assignments) {
+    const plant = assignment.plant;
+    const utility = assignment.utility;
+    const plantIndex = plants.findIndex((item) => item.id === plant.id);
+    const route = graph?.routes[plantIndex];
+    const search = searches.get(plant.id);
+    let path: Coord[] = curve([plant.lon, plant.lat], [utility.lon, utility.lat], 0.1, 10);
+    let edgeIds: string[] = [];
+    if (graph && route && search && graph.nodes.length) {
+      const target = nearestNode(graph.nodes, [utility.lon, utility.lat]);
+      const walked = pathFromSearch(graph, search, route.entry, target);
+      if (walked.coords.length > 1) {
+        const sink = curve(
+          walked.coords[walked.coords.length - 1],
+          [utility.lon, utility.lat],
+          0.1,
+          6,
+        );
+        path = [...route.feeder, ...walked.coords.slice(1), ...sink.slice(1)];
+        edgeIds = walked.edgeIds;
+      }
+    }
+    const mw = Math.min(assignment.mw, (outputById.get(plant.id) ?? assignment.mw) * 0.45);
+    if (flowUtilities.has(utility.id)) {
+      journeys.push({
+        plantId: plant.id,
+        utilityId: utility.id,
+        path,
+        mw,
+        edgeIds,
+      });
+      for (const edgeId of edgeIds) {
+        corridorMw.set(edgeId, (corridorMw.get(edgeId) ?? 0) + mw);
+      }
+    }
+    for (const edgeId of edgeIds) {
+      addCorridor(utilityCorridors, utility.id, edgeId);
+      addCorridor(plantCorridors, plant.id, edgeId);
+    }
+  }
+
+  const corridorCongestion = new Map<string, number>();
+  if (graph) {
+    for (const edge of graph.edges) {
+      const load = corridorMw.get(edge.id) ?? 0;
+      corridorCongestion.set(edge.id, Math.max(0, Math.min(1, load / voltageCapacity(edge.voltage))));
+    }
+  }
+
+  return {
+    plants: dispatched,
+    journeys,
+    plantToUtilities,
+    utilityToPlants,
+    corridorMw,
+    corridorCongestion,
+    utilityCorridors,
+    plantCorridors,
+  };
+}
+
+export function fuelMerit(fuel: Fuel) {
+  if (fuel === 'nuclear' || fuel === 'hydro') return 'Baseload';
+  if (fuel === 'solar' || fuel === 'wind') return 'Variable';
+  return 'Peaker / load-following';
+}

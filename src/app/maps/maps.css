@@ -92,7 +92,7 @@
   height: 100dvh;
   min-height: 100dvh;
   overflow: hidden;
-  background: #05080d;
+  background: #04070b;
 }
 .map-shell-back {
   position: absolute;
@@ -201,7 +201,7 @@
   position: relative;
   flex: 1;
   min-height: 560px;
-  background: #0c1118;
+  background: #070b10;
 }
 .sandbox-map,
 .sandbox-flow {
@@ -209,7 +209,7 @@
   inset: 0;
 }
 .sandbox-map {
-  background: #121820;
+  background: #080c12;
 }
 .sandbox-flow {
   z-index: 1;
@@ -373,6 +373,12 @@
   flex: 1;
   accent-color: #67e8f9;
 }
+.sandbox-clock {
+  color: #d7e3ee;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .sandbox-scenarios {
   display: flex;
   gap: 2px;
@@ -425,6 +431,12 @@
   background: transparent;
   box-shadow: none;
   z-index: 3;
+}
+.sandbox-marker.plant.is-focus {
+  box-shadow: 0 0 0 2px #f8fafc88, 0 0 16px #fde68a66;
+}
+.sandbox-marker.plant.is-dim {
+  opacity: 0.28;
 }
 .sandbox-flow-panel {
   position: absolute;
@@ -504,23 +516,32 @@
   }
   .maps-tabs { justify-self: start; }
   .wind-embed { min-height: calc(100dvh - 168px); }
-  .sandbox-controls { max-width: calc(100% - 28px); }
+  .sandbox-controls {
+    top: 42px;
+    max-width: calc(100% - 28px);
+  }
   .sandbox-flow-panel {
     top: auto;
-    bottom: 108px;
+    bottom: 176px;
     right: 14px;
     left: 14px;
     width: auto;
+    max-height: 38vh;
+    overflow: auto;
   }
   .sandbox-card {
     top: auto;
-    bottom: 108px;
+    bottom: 176px;
     right: 14px;
     left: 14px;
     width: auto;
   }
   .sandbox-playbar {
     flex-wrap: wrap;
+    z-index: 4;
+  }
+  .sandbox-clock {
+    width: 100%;
   }
   .sandbox-scenarios {
     width: 100%;

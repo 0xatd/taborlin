@@ -1,4 +1,4 @@
-import { containsPoint, curve, interiorPoints, type Coord } from './geo';
+import { curve, interiorPoints, type Coord } from './geo';
 
 export type GraphHub = {
   id: string;
@@ -16,6 +16,8 @@ export type GraphLine = {
 export type GraphUtility = {
   id: string;
   customers: number;
+  lon?: number;
+  lat?: number;
   geometry: { type?: string; coordinates?: unknown };
 };
 
@@ -54,62 +56,13 @@ export type FlowGraph = {
   sinks: DemandSink[];
 };
 
-const SNAP = 0.05;
+export type GraphSearch = {
+  dist: number[];
+  prevNode: number[];
+  prevEdge: number[];
+};
 
-const demandCities: Coord[] = [
-  [-74.006, 40.713],
-  [-118.244, 34.052],
-  [-87.63, 41.878],
-  [-95.37, 29.76],
-  [-112.074, 33.448],
-  [-75.165, 39.953],
-  [-98.494, 29.424],
-  [-117.161, 32.716],
-  [-96.797, 32.777],
-  [-121.886, 37.339],
-  [-97.743, 30.267],
-  [-81.379, 28.538],
-  [-80.191, 25.762],
-  [-122.332, 47.606],
-  [-104.991, 39.739],
-  [-71.059, 42.36],
-  [-84.388, 33.749],
-  [-83.046, 42.331],
-  [-112.074, 33.45],
-  [-90.199, 38.627],
-  [-86.158, 39.768],
-  [-122.419, 37.775],
-  [-76.612, 39.29],
-  [-77.036, 38.907],
-  [-71.412, 41.824],
-  [-80.843, 35.227],
-  [-82.999, 39.961],
-  [-90.049, 35.15],
-  [-97.516, 35.468],
-  [-115.139, 36.17],
-  [-106.65, 35.084],
-  [-93.265, 44.978],
-  [-81.695, 41.499],
-  [-84.512, 39.103],
-  [-94.579, 39.1],
-  [-78.639, 35.78],
-  [-86.781, 36.163],
-  [-97.743, 30.27],
-  [-111.891, 40.761],
-  [-121.494, 38.582],
-  [-80.0, 40.441],
-  [-73.757, 42.653],
-  [-76.886, 40.273],
-  [-96.7, 40.813],
-  [-93.609, 41.586],
-  [-89.401, 43.073],
-  [-90.071, 29.951],
-  [-84.28, 30.438],
-  [-81.656, 30.332],
-  [-82.458, 27.951],
-  [-80.843, 35.227],
-  [-78.878, 42.886],
-];
+const SNAP = 0.05;
 
 function dist(a: Coord, b: Coord) {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -184,26 +137,34 @@ function buildNodes(lines: GraphLine[]) {
   return { nodes, edges };
 }
 
-function distancesFrom(nodes: GraphNode[], edges: GraphEdge[], start: number) {
-  const distTo = Array<number>(nodes.length).fill(Infinity);
+export function searchFrom(graph: Pick<FlowGraph, 'nodes' | 'edges'>, start: number): GraphSearch {
+  const distTo = Array<number>(graph.nodes.length).fill(Infinity);
+  const prevNode = Array<number>(graph.nodes.length).fill(-1);
+  const prevEdge = Array<number>(graph.nodes.length).fill(-1);
   const queue = [start];
   distTo[start] = 0;
   for (let i = 0; i < queue.length; i += 1) {
     const node = queue[i];
-    for (const edgeIndex of nodes[node].edges) {
-      const edge = edges[edgeIndex];
+    for (const edgeIndex of graph.nodes[node].edges) {
+      const edge = graph.edges[edgeIndex];
       const next = edge.a === node ? edge.b : edge.a;
       const nextDist = distTo[node] + Math.max(0.001, edgeLength(edge.coords));
       if (nextDist + 1e-6 < distTo[next]) {
         distTo[next] = nextDist;
+        prevNode[next] = node;
+        prevEdge[next] = edgeIndex;
         queue.push(next);
       }
     }
   }
-  return distTo;
+  return { dist: distTo, prevNode, prevEdge };
 }
 
-function nearestNode(nodes: GraphNode[], point: Coord) {
+function distancesFrom(nodes: GraphNode[], edges: GraphEdge[], start: number) {
+  return searchFrom({ nodes, edges }, start).dist;
+}
+
+export function nearestNode(nodes: GraphNode[], point: Coord) {
   let best = 0;
   let bestDist = Infinity;
   nodes.forEach((node, index) => {
@@ -214,6 +175,38 @@ function nearestNode(nodes: GraphNode[], point: Coord) {
     }
   });
   return best;
+}
+
+export function pathFromSearch(graph: FlowGraph, search: GraphSearch, start: number, goal: number) {
+  const coords: Coord[] = [];
+  const edgeIds: string[] = [];
+  if (!graph.nodes[start] || !graph.nodes[goal] || !Number.isFinite(search.dist[goal])) {
+    return { coords, edgeIds };
+  }
+  const nodes: number[] = [];
+  let cursor = goal;
+  let guard = 0;
+  while (cursor !== start && cursor >= 0 && guard < graph.nodes.length + 2) {
+    nodes.push(cursor);
+    cursor = search.prevNode[cursor];
+    guard += 1;
+  }
+  if (cursor !== start) return { coords, edgeIds };
+  nodes.push(start);
+  nodes.reverse();
+  for (let i = 1; i < nodes.length; i += 1) {
+    const edgeIndex = search.prevEdge[nodes[i]];
+    const edge = graph.edges[edgeIndex];
+    if (!edge) continue;
+    const piece = edge.a === nodes[i - 1] ? edge.coords : edge.coords.slice().reverse();
+    if (!coords.length) coords.push(...piece);
+    else coords.push(...piece.slice(1));
+    if (!edgeIds.includes(edge.id)) edgeIds.push(edge.id);
+  }
+  if (!coords.length) {
+    coords.push([graph.nodes[start].lon, graph.nodes[start].lat]);
+  }
+  return { coords, edgeIds };
 }
 
 function hubPull(point: Coord, hubs: GraphHub[]) {
@@ -239,25 +232,18 @@ function demandPoints(utilities: GraphUtility[]) {
     .sort((a, b) => b.weight - a.weight);
 
   for (const { utility, weight } of ranked) {
-    const cities = demandCities.filter((city) => containsPoint(utility.geometry, city[0], city[1]));
-    const count = Math.min(4, Math.max(1, Math.round(Math.log10(weight + 10))));
-    const points = [...cities.slice(0, count)];
-    if (points.length < count) {
-      for (const point of interiorPoints(utility.geometry, count)) {
-        if (points.length >= count) break;
-        points.push(point);
-      }
-    }
-    const glow = Math.min(1, 0.25 + Math.log10(weight + 10) / 6);
-    for (const point of points) {
-      sinks.push({
-        id: utility.id + '-' + sinks.length,
-        lon: point[0],
-        lat: point[1],
-        glow,
-      });
-      if (sinks.length >= 1600) return sinks;
-    }
+    const point =
+      utility.lon !== undefined && utility.lat !== undefined
+        ? ([utility.lon, utility.lat] as Coord)
+        : interiorPoints(utility.geometry, 1)[0];
+    if (!point) continue;
+    sinks.push({
+      id: utility.id,
+      lon: point[0],
+      lat: point[1],
+      glow: Math.min(1, 0.25 + Math.log10(weight + 10) / 6),
+    });
+    if (sinks.length >= 1600) return sinks;
   }
   return sinks;
 }
@@ -276,38 +262,6 @@ export function buildFlowGraph(lines: GraphLine[], hubs: GraphHub[], utilities: 
     };
   });
   return { nodes, edges, routes, sinks: demandPoints(utilities) };
-}
-
-export function outwardEdges(graph: FlowGraph, route: PlantRoute, node: number, cameFrom: number | null) {
-  const here = route.dist[node] ?? Infinity;
-  const choices: number[] = [];
-  for (const edgeIndex of graph.nodes[node]?.edges ?? []) {
-    if (edgeIndex === cameFrom) continue;
-    const edge = graph.edges[edgeIndex];
-    const next = edge.a === node ? edge.b : edge.a;
-    if ((route.dist[next] ?? Infinity) > here + 1e-6) choices.push(edgeIndex);
-  }
-  return choices;
-}
-
-export function peelTarget(graph: FlowGraph, route: PlantRoute, node: number, hub: GraphHub) {
-  const origin = graph.nodes[node];
-  if (!origin) return null;
-  const nodePoint: Coord = [origin.lon, origin.lat];
-  const hubPoint: Coord = [hub.lon, hub.lat];
-  const nodeToHub = dist(nodePoint, hubPoint);
-  let best: DemandSink | null = null;
-  let bestDist = 0.85;
-  for (const sink of graph.sinks) {
-    const sinkPoint: Coord = [sink.lon, sink.lat];
-    if (dist(sinkPoint, hubPoint) + 0.02 < nodeToHub) continue;
-    const d = dist(nodePoint, sinkPoint);
-    if (d < bestDist) {
-      best = sink;
-      bestDist = d;
-    }
-  }
-  return best;
 }
 
 export function edgeCoords(edge: GraphEdge, from: number) {

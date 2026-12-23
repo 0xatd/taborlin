@@ -5,7 +5,7 @@ import '../maps.css';
 
 export const metadata: Metadata = {
   title: { absolute: 'US Electric Grid | Taborlin' },
-  description: 'US Electric Grid: 52 plants, 230kV+ transmission, and live wholesale flow.',
+  description: 'US Electric Grid: utility demand, merit-order dispatch, and 230kV+ transmission flow.',
   alternates: { canonical: '/maps/us-grid' },
 };
 
