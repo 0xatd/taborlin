@@ -102,19 +102,19 @@ function Hero() {
             Product engineering.{' '}
             <span>Commercial strategy.</span>
           </h1>
-          <p className="mt-6 text-base sm:text-lg text-[#b9c1ce] max-w-2xl leading-relaxed">
+          <p className="home-copy mt-6 text-base sm:text-lg max-w-2xl leading-relaxed">
             I build software for clients and run my own products through Taborlin. I also advise teams on pricing, partnerships, and enterprise sales.
           </p>
           <div className="flex flex-wrap items-center gap-4 mt-8">
             <a
               href="#work"
-              className="text-sm text-[#06060B] bg-[#fafafa] hover:bg-[#e4e4e7] transition-colors px-5 py-2.5 rounded-md font-medium"
+              className="home-cta text-sm transition-colors px-5 py-2.5 rounded-md font-medium"
             >
               Explore the work
             </a>
             <a
               href="mailto:hello@taborlin.co"
-              className="text-sm text-[#fafafa] border border-[#2a2a35] hover:border-[#3a3a45] transition-colors px-5 py-2.5 rounded-md font-medium"
+              className="home-cta-ghost text-sm transition-colors px-5 py-2.5 rounded-md font-medium"
             >
               Get in touch
             </a>
@@ -129,14 +129,14 @@ function Specialties() {
   return (
     <section className="pb-20 sm:pb-24">
       <div className="max-w-5xl mx-auto px-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 border border-[#1f1f28] rounded-lg p-5 sm:p-6 bg-[#0a0a10]">
+        <div className="home-card grid grid-cols-1 md:grid-cols-3 gap-5 rounded-lg p-5 sm:p-6">
           {specialties.map((specialty, i) => (
             <div
               key={specialty.title}
-              className={`min-w-0 text-left ${i < specialties.length - 1 ? 'md:border-r md:border-[#1f1f28] md:pr-5' : ''}`}
+              className={`min-w-0 text-left ${i < specialties.length - 1 ? 'home-split md:border-r md:pr-5' : ''}`}
             >
-              <h2 className="text-xl lg:text-2xl font-semibold text-[#fafafa]">{specialty.title}</h2>
-              <p className="text-sm text-[#b0b4c0] mt-2 leading-relaxed break-words">{specialty.description}</p>
+              <h2 className="home-heading text-xl lg:text-2xl font-semibold">{specialty.title}</h2>
+              <p className="home-muted text-sm mt-2 leading-relaxed break-words">{specialty.description}</p>
             </div>
           ))}
         </div>
@@ -147,11 +147,11 @@ function Specialties() {
 
 function Work() {
   return (
-    <section id="work" className="py-20 sm:py-24 border-t border-[#1f1f28]">
+    <section id="work" className="home-section py-20 sm:py-24">
       <div className="max-w-5xl mx-auto px-6">
         <div className="mb-12">
-          <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Products & Tools</h2>
-          <p className="text-sm text-[#c3c9d5] max-w-2xl">
+          <h2 className="home-heading text-2xl font-semibold mb-2">Products & Tools</h2>
+          <p className="home-copy text-sm max-w-2xl">
             Explore live software, try a demo, or look through earlier projects.
           </p>
         </div>
@@ -162,7 +162,7 @@ function Work() {
             return (
               <article
                 key={item.title}
-                className="product-card group overflow-hidden bg-[#0a0a10] border border-[#1f1f28] rounded-lg hover:border-[#2a2a35] transition-colors"
+                className="product-card home-card group overflow-hidden rounded-lg transition-colors"
               >
                 <div className={imageOnRight ? 'grid lg:grid-cols-[0.92fr_1.08fr]' : 'grid lg:grid-cols-[1.08fr_0.92fr]'}>
                   {item.gallery ? <ProjectGallery /> : (
@@ -171,7 +171,7 @@ function Work() {
                       target={item.url.startsWith('/') ? undefined : '_blank'}
                       rel="noopener"
                       aria-label={`${item.title} — ${item.action}`}
-                      className={`relative block aspect-[16/10] overflow-hidden border-b border-[#1f1f28] bg-[#06060B] lg:border-b-0 ${
+                      className={`home-media relative block aspect-[16/10] overflow-hidden lg:border-b-0 ${
                         imageOnRight ? 'lg:order-2 lg:border-l' : 'lg:border-r'
                       }`}
                     >
@@ -188,22 +188,22 @@ function Work() {
                   <div className={`min-w-0 p-6 sm:p-7 flex flex-col justify-between ${imageOnRight ? 'lg:order-1' : ''}`}>
                     <div>
                       <div className="flex flex-wrap items-center gap-2 mb-4">
-                        <span className="text-xs text-[#b0b4c0] bg-[#16161e] border border-[#1f1f28] px-2.5 py-1 rounded-md">
+                        <span className="home-badge text-xs px-2.5 py-1 rounded-md">
                           {item.status}
                         </span>
-                        <span className="text-xs text-[#a1a1aa]">{item.metric}</span>
+                        <span className="home-faint text-xs">{item.metric}</span>
                       </div>
                       <a
                         href={item.url}
                         target={item.url.startsWith('/') ? undefined : '_blank'}
                         rel="noopener"
-                        className="text-xl font-semibold text-[#fafafa] hover:text-blue-400 transition-colors"
+                        className="home-heading home-title-link text-xl font-semibold transition-colors"
                       >
                         {item.title}
-                        <span className="inline-block ml-1.5 text-[#a1a1aa] text-sm group-hover:text-blue-400 transition-colors">&#8599;</span>
+                        <span className="home-faint inline-block ml-1.5 text-sm transition-colors">&#8599;</span>
                       </a>
-                      <p className="text-sm text-[#fafafa]/70 mt-2">{item.label}</p>
-                      <p className="text-sm text-[#a1a1aa] leading-relaxed mt-4">
+                      <p className="home-soft text-sm mt-2">{item.label}</p>
+                      <p className="home-faint text-sm leading-relaxed mt-4">
                         {item.description}
                       </p>
                     </div>
@@ -211,7 +211,7 @@ function Work() {
                       href={item.url}
                       target={item.url.startsWith('/') ? undefined : '_blank'}
                       rel="noopener"
-                      className="mt-6 inline-flex w-fit text-sm text-[#fafafa] border border-[#2a2a35] hover:border-[#3a3a45] transition-colors px-4 py-2 rounded-md font-medium"
+                      className="home-cta-ghost mt-6 inline-flex w-fit text-sm transition-colors px-4 py-2 rounded-md font-medium"
                     >
                       {item.action}
                     </a>
@@ -228,17 +228,17 @@ function Work() {
 
 function Capabilities() {
   return (
-    <section id="capabilities" className="py-20 sm:py-24 border-t border-[#1f1f28]">
+    <section id="capabilities" className="home-section py-20 sm:py-24">
       <div className="max-w-5xl mx-auto px-6">
         <div className="mb-12">
-          <h2 className="text-2xl font-semibold text-[#fafafa] mb-2">Capabilities</h2>
-          <p className="text-sm text-[#c3c9d5]">Software development and commercial strategy</p>
+          <h2 className="home-heading text-2xl font-semibold mb-2">Capabilities</h2>
+          <p className="home-copy text-sm">Software development and commercial strategy</p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {capabilities.map((cap) => (
-            <div key={cap.title} className="bg-[#0a0a10] border border-[#1f1f28] rounded-lg p-6">
-              <h3 className="text-sm font-semibold text-[#fafafa] mb-3">{cap.title}</h3>
-              <p className="text-sm text-[#a1a1aa] leading-relaxed">{cap.description}</p>
+            <div key={cap.title} className="home-card rounded-lg p-6">
+              <h3 className="home-heading text-sm font-semibold mb-3">{cap.title}</h3>
+              <p className="home-faint text-sm leading-relaxed">{cap.description}</p>
             </div>
           ))}
         </div>
@@ -249,15 +249,15 @@ function Capabilities() {
 
 function Contact() {
   return (
-    <section id="contact" className="py-20 sm:py-24 border-t border-[#1f1f28]">
+    <section id="contact" className="home-section py-20 sm:py-24">
       <div className="max-w-5xl mx-auto px-6 text-center">
-        <h2 className="text-2xl font-semibold text-[#fafafa] mb-3">Let&apos;s talk</h2>
-        <p className="text-sm text-[#c3c9d5] mb-8 max-w-md mx-auto leading-relaxed">
+        <h2 className="home-heading text-2xl font-semibold mb-3">Let&apos;s talk</h2>
+        <p className="home-copy text-sm mb-8 max-w-md mx-auto leading-relaxed">
           Open to consulting projects, partnerships, and roles in product or go-to-market strategy.
         </p>
         <a
           href="mailto:hello@taborlin.co"
-          className="inline-block text-sm text-[#06060B] bg-[#fafafa] hover:bg-[#e4e4e7] transition-colors px-6 py-3 rounded-md font-medium"
+          className="home-cta inline-block text-sm transition-colors px-6 py-3 rounded-md font-medium"
         >
           hello@taborlin.co
         </a>
@@ -268,7 +268,7 @@ function Contact() {
 
 function Footer() {
   return (
-    <footer className="py-8 border-t border-[#1f1f28]">
+    <footer className="home-section py-8">
       <div className="max-w-5xl mx-auto px-6 mb-8">
         <Link href="/bookshelf" prefetch={false} className="shelf-feature">
           <span className="shelf-feature-copy">
@@ -282,11 +282,11 @@ function Footer() {
         </Link>
       </div>
       <div className="max-w-5xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <p className="text-xs text-[#c3c9d5]">&copy; 2026 Taborlin</p>
-        <div className="flex gap-6 text-xs text-[#c3c9d5]">
-          <a href="#work" className="hover:text-[#a1a1aa] transition-colors">Work</a>
-          <a href="#capabilities" className="hover:text-[#a1a1aa] transition-colors">Capabilities</a>
-          <a href="mailto:hello@taborlin.co" className="hover:text-[#a1a1aa] transition-colors">Email</a>
+        <p className="home-copy text-xs">&copy; 2026 Taborlin</p>
+        <div className="home-copy flex gap-6 text-xs">
+          <a href="#work" className="home-footer-link transition-colors">Work</a>
+          <a href="#capabilities" className="home-footer-link transition-colors">Capabilities</a>
+          <a href="mailto:hello@taborlin.co" className="home-footer-link transition-colors">Email</a>
         </div>
       </div>
     </footer>
@@ -295,7 +295,7 @@ function Footer() {
 
 export default function HomePage() {
   return (
-    <div className="site-home relative isolate min-h-screen bg-[#06060B]">
+    <div className="site-home relative isolate min-h-screen">
       <a className="site-skip" href="#main">Skip to content</a>
       <WindMode><Navbar /></WindMode>
       <main id="main" className="relative z-10">
