@@ -208,7 +208,7 @@ try {
     assert.equal(await cycle.getAttribute('data-mode'), 'wind');
     assert.match(await cycle.getAttribute('aria-label'), /Wind mode\. Switch to Dark/);
     assert.equal(await page.getByRole('link', { name: 'Map Gallery' }).getAttribute('href'), '/maps');
-    assert.equal(await page.getByRole('link', { name: 'Blueprint' }).getAttribute('href'), '/blueprint');
+    assert.equal(await page.getByRole('link', { name: 'Site Blueprint' }).getAttribute('href'), '/blueprint');
     assert.equal(await page.locator('[role=dialog]').count(), 0);
     assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden');
     await page.mouse.move(640, 400);
@@ -435,7 +435,7 @@ await test('homepage keeps projects reachable and ORPG unlisted', async () => {
   assert.match(homepage, /Commercial experience across/);
   assert.ok(homepage.includes('/logos/accuweather.svg'));
   assert.ok(homepage.includes('href="/blueprint"'));
-  assert.match(homepage, />Blueprint</);
+  assert.match(homepage, />Site Blueprint</);
   assert.doesNotMatch(homepage, /Commercial background across/);
   for (const name of ['Esri', 'DTN', 'WeatherXM', 'Spireon', 'Enterprise Holdings', 'XYO Network']) {
     assert.ok(homepage.includes(name), name);
