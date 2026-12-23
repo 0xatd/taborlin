@@ -243,12 +243,12 @@ function useReducedMotion() {
   return reduced;
 }
 
-function WindToggleIcon() {
+function ThemeIcon({ children }: { children: React.ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width="18"
+      height="18"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.7"
@@ -256,12 +256,47 @@ function WindToggleIcon() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
+      {children}
+    </svg>
+  );
+}
+
+function WindToggleIcon() {
+  return (
+    <ThemeIcon>
       <path d="M4 7.2c3.5-3.3 10.4-3.7 14.2-.7 2.9 2.3 2.1 6.5-1.6 7.5-2.8.8-6.8-.1-8.4-2.1-1.2-1.6.1-3.5 2.7-3.8 2.1-.2 4 .5 4.6 1.8" />
       <path d="M5.8 13.5c2.4 2 6.9 2.7 10.2 1.4" />
       <path d="M8.2 17.6c2 .8 5.1.7 7.3-.2" />
       <path d="M10.6 20.4c1.3.3 3 .2 4.2-.3" />
-    </svg>
+    </ThemeIcon>
   );
+}
+
+function MoonIcon() {
+  return (
+    <ThemeIcon>
+      <path d="M15.4 3.6A8.5 8.5 0 1 0 20.4 14.2 6.7 6.7 0 0 1 15.4 3.6z" />
+    </ThemeIcon>
+  );
+}
+
+function SunIcon() {
+  return (
+    <ThemeIcon>
+      <circle cx="12" cy="12" r="3.4" />
+      <path d="M12 3.2v1.8M12 19v1.8M3.2 12h1.8M19 12h1.8M5.7 5.7l1.3 1.3M17 17l1.3 1.3M18.3 5.7 17 7M7 17l-1.3 1.3" />
+    </ThemeIcon>
+  );
+}
+
+function ThemeCycleIcon({ theme }: { theme: Theme }) {
+  if (theme === 'dark') return <MoonIcon />;
+  if (theme === 'light') return <SunIcon />;
+  return <WindToggleIcon />;
+}
+
+function nextTheme(theme: Theme): Theme {
+  return THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
 }
 
 function MapboxBackdrop({
@@ -1316,21 +1351,18 @@ export default function WindMode({ children }: { children: React.ReactNode }) {
         <div className="site-bar">
           {children}
           <div className="wind-actions">
-            <div className="theme-switch" role="group" aria-label="Background">
-              {THEMES.map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  data-mode={mode}
-                  aria-label={THEME_LABELS[mode]}
-                  title={THEME_LABELS[mode]}
-                  aria-pressed={theme === mode}
-                  onClick={() => chooseTheme(mode)}
-                >
-                  {THEME_LABELS[mode]}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="theme-cycle"
+              data-mode={theme}
+              aria-label={`${THEME_LABELS[theme]} mode. Switch to ${THEME_LABELS[nextTheme(theme)]}.`}
+              title={`${THEME_LABELS[theme]} · next: ${THEME_LABELS[nextTheme(theme)]}`}
+              onClick={() => chooseTheme(nextTheme(theme))}
+            >
+              <span key={theme} className="theme-cycle-icon">
+                <ThemeCycleIcon theme={theme} />
+              </span>
+            </button>
             <Link ref={gallery} href="/maps" className="map-gallery-link" aria-label="Map Gallery">
               <span className="gallery-label">Map Gallery</span>
               <span className="gallery-short">Maps</span>

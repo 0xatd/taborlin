@@ -287,6 +287,9 @@ function Footer() {
           <a href="#work" className="home-footer-link transition-colors">Work</a>
           <a href="#capabilities" className="home-footer-link transition-colors">Capabilities</a>
           <a href="mailto:hello@taborlin.co" className="home-footer-link transition-colors">Email</a>
+          <Link href="/blueprint" prefetch={false} className="home-footer-link transition-colors">
+            Site Blueprint
+          </Link>
         </div>
       </div>
     </footer>
