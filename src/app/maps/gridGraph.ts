@@ -49,11 +49,17 @@ export type DemandSink = {
   glow: number;
 };
 
+export type NodeIndex = {
+  cell: number;
+  buckets: Map<string, number[]>;
+};
+
 export type FlowGraph = {
   nodes: GraphNode[];
   edges: GraphEdge[];
   routes: PlantRoute[];
   sinks: DemandSink[];
+  index: NodeIndex;
 };
 
 export type GraphSearch = {
@@ -164,13 +170,51 @@ function distancesFrom(nodes: GraphNode[], edges: GraphEdge[], start: number) {
   return searchFrom({ nodes, edges }, start).dist;
 }
 
-export function nearestNode(nodes: GraphNode[], point: Coord) {
+const INDEX_CELL = 0.45;
+
+export function buildNodeIndex(nodes: GraphNode[]): NodeIndex {
+  const buckets = new Map<string, number[]>();
+  nodes.forEach((node, index) => {
+    const key = Math.round(node.lon / INDEX_CELL) + ':' + Math.round(node.lat / INDEX_CELL);
+    const list = buckets.get(key) ?? [];
+    list.push(index);
+    buckets.set(key, list);
+  });
+  return { cell: INDEX_CELL, buckets };
+}
+
+export function nearestNode(nodes: GraphNode[], point: Coord, index?: NodeIndex) {
+  if (!nodes.length) return 0;
+  if (index) {
+    const cx = Math.round(point[0] / index.cell);
+    const cy = Math.round(point[1] / index.cell);
+    let best = 0;
+    let bestDist = Infinity;
+    for (let radius = 0; radius <= 24; radius += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          if (radius > 0 && Math.abs(dx) !== radius && Math.abs(dy) !== radius) continue;
+          const ids = index.buckets.get(cx + dx + ':' + (cy + dy));
+          if (!ids) continue;
+          for (const id of ids) {
+            const d = dist([nodes[id].lon, nodes[id].lat], point);
+            if (d < bestDist) {
+              best = id;
+              bestDist = d;
+            }
+          }
+        }
+      }
+      if (bestDist < Infinity && radius >= 1) break;
+    }
+    if (bestDist < Infinity) return best;
+  }
   let best = 0;
   let bestDist = Infinity;
-  nodes.forEach((node, index) => {
+  nodes.forEach((node, nodeIndex) => {
     const d = dist([node.lon, node.lat], point);
     if (d < bestDist) {
-      best = index;
+      best = nodeIndex;
       bestDist = d;
     }
   });
@@ -251,17 +295,18 @@ function demandPoints(utilities: GraphUtility[]) {
 export function buildFlowGraph(lines: GraphLine[], hubs: GraphHub[], utilities: GraphUtility[]): FlowGraph {
   const oriented = lines.map((line) => ({ ...line, coords: orientOutward(line.coords, hubs) }));
   const { nodes, edges } = buildNodes(oriented);
-  const routes: PlantRoute[] = hubs.map((hub, index) => {
-    const entry = nodes.length ? nearestNode(nodes, [hub.lon, hub.lat]) : 0;
+  const index = buildNodeIndex(nodes);
+  const routes: PlantRoute[] = hubs.map((hub, routeIndex) => {
+    const entry = nodes.length ? nearestNode(nodes, [hub.lon, hub.lat], index) : 0;
     const target: Coord = nodes[entry] ? [nodes[entry].lon, nodes[entry].lat] : [hub.lon, hub.lat];
     return {
-      hub: index,
+      hub: routeIndex,
       entry,
       feeder: curve([hub.lon, hub.lat], target, 0.08, 8),
       dist: nodes.length ? distancesFrom(nodes, edges, entry) : [],
     };
   });
-  return { nodes, edges, routes, sinks: demandPoints(utilities) };
+  return { nodes, edges, routes, sinks: demandPoints(utilities), index };
 }
 
 export function edgeCoords(edge: GraphEdge, from: number) {

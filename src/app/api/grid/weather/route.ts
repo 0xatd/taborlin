@@ -42,7 +42,7 @@ async function fetchOpenMeteo(startMs: number): Promise<WeatherForecast> {
     '&hourly=temperature_2m,wind_speed_10m,cloud_cover,shortwave_radiation&forecast_hours=' +
     WEATHER_HOURS +
     '&timezone=UTC&temperature_unit=fahrenheit&wind_speed_unit=mph';
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
   if (!response.ok) throw new Error('Open-Meteo returned ' + response.status);
   const payload = (await response.json()) as
     | {
@@ -105,13 +105,13 @@ async function fetchNwsPoint(sample: { lat: number; lon: number }, startMs: numb
   const headers = { Accept: 'application/geo+json', 'User-Agent': NWS_AGENT };
   const pointResponse = await fetch(
     'https://api.weather.gov/points/' + sample.lat.toFixed(4) + ',' + sample.lon.toFixed(4),
-    { cache: 'no-store', headers, signal: AbortSignal.timeout(10000) },
+    { cache: 'no-store', headers, signal: AbortSignal.timeout(3500) },
   );
   if (!pointResponse.ok) throw new Error('NWS points returned ' + pointResponse.status);
   const point = (await pointResponse.json()) as { properties?: { forecastGridData?: string } };
   const gridUrl = point.properties?.forecastGridData;
   if (!gridUrl) throw new Error('NWS grid URL missing');
-  const gridResponse = await fetch(gridUrl, { cache: 'no-store', headers, signal: AbortSignal.timeout(10000) });
+  const gridResponse = await fetch(gridUrl, { cache: 'no-store', headers, signal: AbortSignal.timeout(3500) });
   if (!gridResponse.ok) throw new Error('NWS grid returned ' + gridResponse.status);
   const grid = (await gridResponse.json()) as {
     properties?: {
@@ -143,8 +143,12 @@ async function mapPool<T, R>(items: T[], limit: number, worker: (item: T) => Pro
   return out;
 }
 
+const NWS_SAMPLES = WEATHER_SAMPLES.filter((_, index) => index % 2 === 0);
+
 async function fetchNws(startMs: number): Promise<WeatherForecast> {
-  const settled = await mapPool(WEATHER_SAMPLES, 6, async (sample) => {
+  const deadline = Date.now() + 6000;
+  const settled = await mapPool(NWS_SAMPLES, 8, async (sample) => {
+    if (Date.now() > deadline) return null;
     try {
       return await fetchNwsPoint(sample, startMs);
     } catch (error) {
@@ -153,7 +157,7 @@ async function fetchNws(startMs: number): Promise<WeatherForecast> {
     }
   });
   const points = settled.filter((point): point is WeatherPoint => Boolean(point));
-  if (points.length < 12) throw new Error('NWS sample incomplete');
+  if (points.length < 8) throw new Error('NWS sample incomplete');
   return { source: 'nws', startMs, hours: WEATHER_HOURS, points };
 }
 
@@ -172,7 +176,12 @@ export async function GET() {
   }
 
   try {
-    const forecast = await fetchNws(startMs);
+    const forecast = await Promise.race([
+      fetchNws(startMs),
+      new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('NWS weather timed out')), 6500);
+      }),
+    ]);
     cache.current = { expires: Date.now() + TTL_MS, body: forecast };
     return json(forecast, 'public, s-maxage=1800, stale-while-revalidate=3600');
   } catch (nwsError) {
@@ -180,5 +189,6 @@ export async function GET() {
   }
 
   const fallback = buildFallbackForecast(startMs);
+  cache.current = { expires: Date.now() + 5 * 60 * 1000, body: fallback };
   return json(fallback, 'public, s-maxage=120, stale-while-revalidate=300');
 }

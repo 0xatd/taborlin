@@ -111,14 +111,58 @@ function plantScore(
   utility: UtilityDemand,
   graph: FlowGraph | null,
   searches: Map<string, GraphSearch>,
+  utilityNodes: Map<string, number>,
 ) {
   const search = searches.get(plant.id);
   if (graph && search && graph.nodes.length) {
-    const node = nearestNode(graph.nodes, [utility.lon, utility.lat]);
+    const node = utilityNodes.get(utility.id) ?? nearestNode(graph.nodes, [utility.lon, utility.lat], graph.index);
     const dist = search.dist[node];
     if (Number.isFinite(dist)) return dist + 0.04;
   }
   return geoDist([plant.lon, plant.lat], [utility.lon, utility.lat]) * 1.35;
+}
+
+export function buildPlantSearches(graph: FlowGraph | null, plants: PowerPlant[]) {
+  const searches = new Map<string, GraphSearch>();
+  if (!graph?.nodes.length) return searches;
+  plants.forEach((plant, index) => {
+    const entry = graph.routes[index]?.entry ?? nearestNode(graph.nodes, [plant.lon, plant.lat], graph.index);
+    searches.set(plant.id, searchFrom(graph, entry));
+  });
+  return searches;
+}
+
+export function buildUtilityNodes(graph: FlowGraph | null, utilities: { id: string; lon: number; lat: number }[]) {
+  const nodes = new Map<string, number>();
+  if (!graph?.nodes.length) return nodes;
+  for (const utility of utilities) {
+    nodes.set(utility.id, nearestNode(graph.nodes, [utility.lon, utility.lat], graph.index));
+  }
+  return nodes;
+}
+
+export function corridorsForUtility(
+  utility: { id: string; lon: number; lat: number },
+  plantIds: string[],
+  plants: PowerPlant[],
+  graph: FlowGraph | null,
+  searches: Map<string, GraphSearch>,
+  utilityNodes: Map<string, number>,
+) {
+  const edgeIds: string[] = [];
+  if (!graph?.nodes.length) return edgeIds;
+  const target = utilityNodes.get(utility.id) ?? nearestNode(graph.nodes, [utility.lon, utility.lat], graph.index);
+  for (const plantId of plantIds) {
+    const plantIndex = plants.findIndex((plant) => plant.id === plantId);
+    const route = graph.routes[plantIndex];
+    const search = searches.get(plantId);
+    if (!route || !search) continue;
+    const walked = pathFromSearch(graph, search, route.entry, target);
+    for (const edgeId of walked.edgeIds) {
+      if (!edgeIds.includes(edgeId)) edgeIds.push(edgeId);
+    }
+  }
+  return edgeIds;
 }
 
 export function runDispatch(
@@ -130,14 +174,11 @@ export function runDispatch(
   utcMs: number,
   forecast: WeatherForecast | null,
   weatherMs: number,
+  cachedSearches?: Map<string, GraphSearch>,
+  cachedUtilityNodes?: Map<string, number>,
 ): DispatchState {
-  const searches = new Map<string, GraphSearch>();
-  if (graph?.nodes.length) {
-    plants.forEach((plant, index) => {
-      const entry = graph.routes[index]?.entry ?? nearestNode(graph.nodes, [plant.lon, plant.lat]);
-      searches.set(plant.id, searchFrom(graph, entry));
-    });
-  }
+  const searches = cachedSearches ?? buildPlantSearches(graph, plants);
+  const utilityNodes = cachedUtilityNodes ?? buildUtilityNodes(graph, utilities);
 
   const regionalDemand = new Map<string, number>();
   for (const utility of utilities) {
@@ -185,7 +226,7 @@ export function runDispatch(
 
   for (const utility of rankedUtilities) {
     const scored = plants
-      .map((plant) => ({ plant, score: plantScore(plant, utility, graph, searches) }))
+      .map((plant) => ({ plant, score: plantScore(plant, utility, graph, searches, utilityNodes) }))
       .sort((a, b) => a.score - b.score)
       .slice(0, 4);
     const weights = scored.map((item, index) => {
@@ -239,7 +280,13 @@ export function runDispatch(
     map.set(key, list);
   };
 
+  const plantAssigned = new Map<string, number>();
   for (const assignment of assignments) {
+    plantAssigned.set(assignment.plant.id, (plantAssigned.get(assignment.plant.id) ?? 0) + assignment.mw);
+  }
+
+  for (const assignment of assignments) {
+    if (!flowUtilities.has(assignment.utility.id)) continue;
     const plant = assignment.plant;
     const utility = assignment.utility;
     const plantIndex = plants.findIndex((item) => item.id === plant.id);
@@ -248,7 +295,7 @@ export function runDispatch(
     let path: Coord[] = curve([plant.lon, plant.lat], [utility.lon, utility.lat], 0.1, 10);
     let edgeIds: string[] = [];
     if (graph && route && search && graph.nodes.length) {
-      const target = nearestNode(graph.nodes, [utility.lon, utility.lat]);
+      const target = utilityNodes.get(utility.id) ?? nearestNode(graph.nodes, [utility.lon, utility.lat], graph.index);
       const walked = pathFromSearch(graph, search, route.entry, target);
       if (walked.coords.length > 1) {
         const sink = curve(
@@ -261,20 +308,18 @@ export function runDispatch(
         edgeIds = walked.edgeIds;
       }
     }
-    const mw = Math.min(assignment.mw, (outputById.get(plant.id) ?? assignment.mw) * 0.45);
-    if (flowUtilities.has(utility.id)) {
-      journeys.push({
-        plantId: plant.id,
-        utilityId: utility.id,
-        path,
-        mw,
-        edgeIds,
-      });
-      for (const edgeId of edgeIds) {
-        corridorMw.set(edgeId, (corridorMw.get(edgeId) ?? 0) + mw);
-      }
-    }
+    const budget = outputById.get(plant.id) ?? assignment.mw;
+    const assigned = Math.max(assignment.mw, plantAssigned.get(plant.id) ?? assignment.mw);
+    const mw = assignment.mw * Math.min(1, budget / assigned);
+    journeys.push({
+      plantId: plant.id,
+      utilityId: utility.id,
+      path,
+      mw,
+      edgeIds,
+    });
     for (const edgeId of edgeIds) {
+      corridorMw.set(edgeId, (corridorMw.get(edgeId) ?? 0) + mw);
       addCorridor(utilityCorridors, utility.id, edgeId);
       addCorridor(plantCorridors, plant.id, edgeId);
     }

@@ -13,7 +13,7 @@ import {
   utilitySites,
   type UtilityDemand,
 } from './demand';
-import { fuelMerit, runDispatch } from './dispatch';
+import { buildPlantSearches, buildUtilityNodes, corridorsForUtility, fuelMerit, runDispatch } from './dispatch';
 import { FlowCanvas, hubRadius, type FlowHub, type FlowJourneyDraw } from './flowCanvas';
 import { buildFlowGraph, lineParts } from './gridGraph';
 import { fuelColor, fuelLabel, powerPlants } from './plants';
@@ -72,6 +72,7 @@ type MapApi = {
     options?: { layers?: string[] },
   ) => { properties?: Record<string, string | number | null> }[];
   on: (event: string, layerOrHandler: string | ((event: MapEvent) => void), handler?: (event: MapEvent) => void) => void;
+  off: (event: string, handler: (event: MapEvent) => void) => void;
   getCanvas: () => HTMLCanvasElement;
 };
 
@@ -126,6 +127,13 @@ function hexRgb(hex: string): [number, number, number] {
 
 function corridorObjectId(edgeId: string) {
   return edgeId.startsWith('tx-') ? edgeId.slice(3) : edgeId;
+}
+
+function hitsLayer(map: MapApi, point: { x: number; y: number } | undefined, layers: string[]) {
+  if (!point) return false;
+  const present = layers.filter((id) => map.getLayer(id));
+  if (!present.length) return false;
+  return map.queryRenderedFeatures(point, { layers: present }).length > 0;
 }
 
 let storyOriginMs = 0;
@@ -183,6 +191,7 @@ export function GridSandbox() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const weatherController = new AbortController();
     fetch('/api/grid/control-areas', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Control areas unavailable');
@@ -207,18 +216,20 @@ export function GridSandbox() {
       .finally(() => {
         if (!controller.signal.aborted) setUtilitiesLoading(false);
       });
-    fetch('/api/grid/weather', { signal: controller.signal })
+    const weatherTimer = window.setTimeout(() => weatherController.abort(), 7000);
+    fetch('/api/grid/weather', { signal: weatherController.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Weather unavailable');
         const data = (await response.json()) as WeatherForecast;
-        if (!controller.signal.aborted) {
+        if (!weatherController.signal.aborted) {
           setWeather(data);
           setWeatherFailed(data.source === 'fallback' || !data.points?.length);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setWeatherFailed(true);
-      });
+        if (!weatherController.signal.aborted) setWeatherFailed(true);
+      })
+      .finally(() => window.clearTimeout(weatherTimer));
     fetch('/api/grid/transmission-lines', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Transmission lines unavailable');
@@ -234,7 +245,11 @@ export function GridSandbox() {
       .finally(() => {
         if (!controller.signal.aborted) setLinesLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(weatherTimer);
+      controller.abort();
+      weatherController.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -362,18 +377,40 @@ export function GridSandbox() {
     );
   }, [sites, transmissionBase]);
 
+  const plantSearches = useMemo(() => buildPlantSearches(graph, powerPlants), [graph]);
+  const utilityNodes = useMemo(() => buildUtilityNodes(graph, sites), [graph, sites]);
+
   const dispatch = useMemo(
-    () => runDispatch(powerPlants, demandReadings, graph, scenario, hour, utcMs || originMs, weather, weatherMs),
-    [demandReadings, graph, hour, originMs, scenario, utcMs, weather, weatherMs],
+    () =>
+      runDispatch(
+        powerPlants,
+        demandReadings,
+        graph,
+        scenario,
+        hour,
+        utcMs || originMs,
+        weather,
+        weatherMs,
+        plantSearches,
+        utilityNodes,
+      ),
+    [demandReadings, graph, hour, originMs, plantSearches, scenario, utilityNodes, utcMs, weather, weatherMs],
   );
   const plants = dispatch.plants;
 
   const highlight = useMemo(() => {
     if (selection?.kind === 'utility') {
+      const plantIds = dispatch.utilityToPlants.get(selection.id) ?? [];
+      const cached = dispatch.utilityCorridors.get(selection.id) ?? [];
+      const site = demandById.get(selection.id);
+      const edgeIds =
+        cached.length || !site
+          ? cached
+          : corridorsForUtility(site, plantIds, powerPlants, graph, plantSearches, utilityNodes);
       return {
-        plantIds: new Set(dispatch.utilityToPlants.get(selection.id) ?? []),
+        plantIds: new Set(plantIds),
         utilityIds: new Set([selection.id]),
-        edgeIds: new Set(dispatch.utilityCorridors.get(selection.id) ?? []),
+        edgeIds: new Set(edgeIds),
       };
     }
     if (selection?.kind === 'plant') {
@@ -384,7 +421,7 @@ export function GridSandbox() {
       };
     }
     return null;
-  }, [dispatch, selection]);
+  }, [demandById, dispatch, graph, plantSearches, selection, utilityNodes]);
 
   const controlAreas = useMemo(() => {
     if (!areas) return null;
@@ -525,7 +562,7 @@ export function GridSandbox() {
         clearHover();
       });
       map.on('click', 'control-fill', (event) => {
-        if (event.point && map.queryRenderedFeatures(event.point, { layers: ['utility-fill', 'transmission-hit'] }).length) {
+        if (hitsLayer(map, event.point, ['utility-fill', 'transmission-hit'])) {
           return;
         }
         const props = event.features?.[0]?.properties;
@@ -613,7 +650,7 @@ export function GridSandbox() {
         hoverRef.current = null;
       });
       map.on('click', 'utility-fill', (event) => {
-        if (event.point && map.queryRenderedFeatures(event.point, { layers: ['transmission-hit'] }).length) return;
+        if (hitsLayer(map, event.point, ['transmission-hit'])) return;
         const props = event.features?.[0]?.properties;
         if (!props) return;
         setSelection({ kind: 'utility', id: String(props.OBJECTID_1 ?? '') });
@@ -924,6 +961,13 @@ export function GridSandbox() {
     map.on('zoomend', onMoveEnd);
     return () => {
       flow.stop();
+      map.off('movestart', onMoveStart);
+      map.off('zoomstart', onMoveStart);
+      map.off('move', onRender);
+      map.off('zoom', onRender);
+      map.off('render', onRender);
+      map.off('moveend', onMoveEnd);
+      map.off('zoomend', onMoveEnd);
     };
   }, [dispatch, generationOn, highlight, mapReady, plants]);
 
