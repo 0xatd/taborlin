@@ -8,8 +8,9 @@ const GLYPHS =
 const FONT_STACK =
   '"Noto Sans Mono CJK JP","Noto Sans CJK JP","MS Gothic","Yu Gothic","Hiragino Kaku Gothic ProN","WenQuanYi Micro Hei Mono",ui-monospace,monospace';
 
-const HEAD = '#e8fff0';
-const PHOSPHOR = '#00ff41';
+const HEAD = '#f0f9ff';
+const TRAIL = '#38bdf8';
+const GLOW = '#7dd3fc';
 const VOID = '#000000';
 
 type Column = {
@@ -86,16 +87,16 @@ export function MatrixRain() {
         if (y < -fontSize || y > height + fontSize) continue;
         const glyph = column.glyphs[t % column.glyphs.length] ?? '0';
         if (t === 0) {
-          ctx.shadowColor = '#b7ffd0';
+          ctx.shadowColor = GLOW;
           ctx.shadowBlur = 14;
           ctx.fillStyle = HEAD;
           ctx.globalAlpha = 1;
           ctx.fillText(glyph, x, y);
         } else {
           const fade = 1 - t / column.length;
-          ctx.shadowColor = PHOSPHOR;
+          ctx.shadowColor = GLOW;
           ctx.shadowBlur = 3 + fade * 9;
-          ctx.fillStyle = PHOSPHOR;
+          ctx.fillStyle = TRAIL;
           ctx.globalAlpha = 0.18 + fade * 0.82;
           ctx.fillText(glyph, x, y);
         }
