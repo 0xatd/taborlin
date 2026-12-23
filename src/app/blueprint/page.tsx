@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { AnnexGate } from './AnnexGate';
 import { AnnexLockButton } from './AnnexLockButton';
-import { ANNEX_COOKIE, getAnnexRooms, isAnnexCookieValid } from './annex.server';
+import { ANNEX_COOKIE, isAnnexCookieValid, loadAnnexRooms } from './annex.server';
 import { discoverPublicRoutes } from './discover';
 import { nestRooms, resolveRoom, wings, type Room } from './meta';
 import './blueprint.css';
@@ -55,7 +55,7 @@ function RoomTree({
 
 export default async function BlueprintPage() {
   const unlocked = isAnnexCookieValid((await cookies()).get(ANNEX_COOKIE)?.value);
-  const annexRooms = unlocked ? getAnnexRooms() : [];
+  const annexRooms = unlocked ? await loadAnnexRooms() : [];
   const rooms = discoverPublicRoutes().map(resolveRoom);
   const home =
     rooms.find((room) => room.href === '/') ||

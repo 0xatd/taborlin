@@ -1,11 +1,17 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  hostnamesFromDnsRecords,
+  mergeAnnexRooms,
+  roomsFromHostnames,
+  type AnnexMeta,
+  type AnnexRoom,
+} from './annex-dns';
 
 export const ANNEX_COOKIE = 'taborlin_blueprint_annex';
+export type { AnnexRoom };
 
-export type AnnexRoom = {
-  href: string;
-  name: string;
-  route: string;
+const annexMeta: Record<string, AnnexMeta> = {
+  'akash.taborlin.co': { name: 'Akash' },
 };
 
 const annexRooms: AnnexRoom[] = [
@@ -15,6 +21,8 @@ const annexRooms: AnnexRoom[] = [
     route: 'akash.taborlin.co',
   },
 ];
+
+const DNS_TIMEOUT_MS = 2500;
 
 function secret() {
   return process.env.BLUEPRINT_PASSWORD || 'network';
@@ -52,8 +60,48 @@ export function isAnnexCookieValid(value: string | undefined) {
   return payload === 'annex-unlocked' && safeEqual(mac, sign(payload));
 }
 
-export function getAnnexRooms() {
-  return annexRooms;
+async function fetchCloudflareDnsRecords() {
+  const token = process.env.CLOUDFLARE_DNS_READ_TOKEN;
+  if (!token) return null;
+
+  const zoneId = process.env.CLOUDFLARE_ZONE_ID || '104a278568ff9e60923109f10d704da2';
+  const records: unknown[] = [];
+  let page = 1;
+  let totalPages = 1;
+
+  while (page <= totalPages && page <= 5) {
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records?per_page=100&page=${page}`,
+      {
+        headers: { Authorization: 'Bearer ' + token },
+        signal: AbortSignal.timeout(DNS_TIMEOUT_MS),
+        cache: 'no-store',
+      },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      success?: boolean;
+      result?: unknown;
+      result_info?: { total_pages?: number };
+    };
+    if (!payload.success || !Array.isArray(payload.result)) return null;
+    records.push(...payload.result);
+    totalPages = Math.max(1, payload.result_info?.total_pages || 1);
+    page += 1;
+  }
+
+  return records;
+}
+
+export async function loadAnnexRooms() {
+  try {
+    const records = await fetchCloudflareDnsRecords();
+    if (!records) return annexRooms;
+    const discovered = roomsFromHostnames(hostnamesFromDnsRecords(records), annexMeta);
+    return mergeAnnexRooms(discovered, annexRooms);
+  } catch {
+    return annexRooms;
+  }
 }
 
 export function annexCookieOptions(secure = false) {
