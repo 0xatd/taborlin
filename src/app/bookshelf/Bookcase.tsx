@@ -278,8 +278,8 @@ export function Bookcase({ open }: { open: PickBook }) {
           <Volumes>
             {face(hobbit)}
             {face(journeys[0])}
+            <DeskGlobe />
           </Volumes>
-          <DeskGlobe />
         </div>
       </div>
       <div className="plank">

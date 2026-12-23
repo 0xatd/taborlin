@@ -744,15 +744,12 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 }
 .bs .plank.globe-shelf {
   height:calc(24.4em + var(--rail));
-  justify-content:flex-start;
-  gap:1.55em;
-  padding-inline:1.15em 1.05em;
 }
 .bs .desk-globe {
   position:relative; display:flex; flex:none; align-items:flex-end; justify-content:center;
   height:clamp(220px, 21.6em, 248px);
   width:calc(clamp(220px, 21.6em, 248px) * 390 / 600);
-  margin:0 0 0 auto;
+  margin:0;
   transform-origin:bottom center;
   transition:translate .22s ease, filter .22s ease;
 }
@@ -779,20 +776,18 @@ html:has(.bs dialog[open]) { overflow:hidden; }
     font-size:1.85cqw;
     min-height:calc(clamp(132px, 40vw, 200px) + var(--rail) + .4em);
   }
-  .bs .globe-shelf { height:auto; gap:0; padding-inline:0; }
+  .bs .globe-shelf { height:auto; }
   .bs .desk-globe {
     height:clamp(124px, 38vw, 196px);
     width:calc(clamp(124px, 38vw, 196px) * 390 / 600);
-    margin:0 0 0 .85em;
   }
 }
 .bs .journeys .jacket { width:10.75em; height:16.95em; }
-.bs .journeys .desk-globe { margin-left:auto; }
+.bs .journeys .jacket + .desk-globe { margin-inline-start:24px; }
 .bs .crawler .jacket[title='Ender’s Game'],
 .bs .kings .jacket[title='Snow Crash'] { width:10.4em; height:16.7em; }
 @container (825px <= width < 1100px) {
   .bs .journeys .jacket { width:10.2em; }
-  .bs .plank.globe-shelf { gap:1.1em; padding-inline:.7em .65em; }
   .bs .desk-globe {
     height:clamp(210px, 22.4em, 236px);
     width:calc(clamp(210px, 22.4em, 236px) * 390 / 600);

@@ -50,12 +50,13 @@ test('the homepage links to the public shelf and individual books can be shared'
   assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('title'), 'Maps');
   assert.equal(await page.locator('.desk-globe img').getAttribute('src'), '/images/antique-globe.png');
   const globeBox = await page.locator('.desk-globe').boundingBox();
-  const shelfBox = await page.locator('.globe-shelf').boundingBox();
+  const duneBox = await page.locator('.journeys button[title="Dune"]').boundingBox();
   const lightBringer = await page.locator('.red-rising .jacket').boundingBox();
-  assert.ok(globeBox && shelfBox && lightBringer);
+  assert.ok(globeBox && duneBox && lightBringer);
   assert.ok(globeBox.height >= 220, 'globe should fill the shelf row');
   assert.ok(globeBox.height > lightBringer.height, 'globe should stand taller than the hardcovers');
-  assert.ok(globeBox.x > shelfBox.x + shelfBox.width * 0.72, 'globe should sit at the far right of the shelf');
+  const bookendGap = globeBox.x - (duneBox.x + duneBox.width);
+  assert.ok(bookendGap >= 20 && bookendGap <= 28, 'globe should sit beside Dune like a bookend');
   assert.deepEqual(await titles(page.locator('.classic-set button')), [
     'The Count of Monte Cristo',
     'King Arthur and His Knights of the Round Table',
