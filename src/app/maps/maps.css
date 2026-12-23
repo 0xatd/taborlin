@@ -1,47 +1,62 @@
 .maps-directory {
   position: relative;
   min-height: 100dvh;
-  background: #05080d;
-  color: #d7f7ff;
+  background: #000000;
+  color: #e8fff0;
   overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .maps-rain {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
   pointer-events: none;
 }
 .maps-directory-panel {
   position: relative;
   z-index: 1;
-  width: min(640px, calc(100% - 40px));
-  margin: 0 auto;
-  padding: 18vh 0 48px;
+  width: min(560px, calc(100% - 32px));
+  margin: 16vh auto 48px;
+  padding: 26px 28px 30px;
+  border: 1px solid rgba(0, 255, 65, 0.28);
+  border-radius: 14px;
+  background: rgba(2, 6, 4, 0.82);
+  box-shadow:
+    0 0 0 1px rgba(232, 255, 240, 0.04),
+    0 18px 48px rgba(0, 0, 0, 0.62),
+    0 0 36px rgba(0, 255, 65, 0.08);
+  backdrop-filter: blur(12px);
 }
 .maps-back,
 .map-shell-back {
-  color: #7dd3fc;
   text-decoration: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 13px;
 }
+.maps-back {
+  color: #86efac;
+}
+.map-shell-back {
+  color: #7dd3fc;
+}
 .maps-back:hover,
-.map-shell-back:hover,
 .maps-directory-panel a:hover .maps-folder {
+  color: #e8fff0;
+}
+.map-shell-back:hover {
   color: #e0f2fe;
 }
 .maps-directory-panel h1 {
-  margin: 28px 0 4px;
+  margin: 22px 0 4px;
   font-size: 28px;
   font-weight: 500;
   letter-spacing: 0.02em;
-  color: #f0fdff;
+  color: #e8fff0;
 }
 .maps-directory-path {
-  margin: 0 0 28px;
-  color: #67e8f9;
+  margin: 0 0 24px;
+  color: #00ff41;
   font-size: 14px;
 }
 .maps-directory-panel ul {
@@ -58,13 +73,19 @@
   color: inherit;
 }
 .maps-folder {
-  color: #67e8f9;
+  color: #4ade80;
   font-size: 20px;
 }
 .maps-folder-detail {
-  color: #9fb4c3;
+  color: #b7d4c0;
   font-size: 13px;
   line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .maps-directory-panel {
+    margin-top: 10vh;
+    padding: 22px 18px 24px;
+  }
 }
 .map-shell {
   position: relative;
