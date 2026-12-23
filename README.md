@@ -21,7 +21,9 @@ Push to main to deploy to Vercel at [taborlin.co](https://taborlin.co).
 
 Set `MAPBOX_PUBLIC_TOKEN` in `.env.local` to a browser-safe Mapbox token.
 Open `/?wind=map` for the full explorer or `/?wind=1` for the homepage background.
-The wind icon toggles the background separately from the Wind map button.
+The homepage background defaults to the live wind map. The Wind / Dark / Light control
+in the top right switches among that canvas, the plain dark background, and a light
+paper theme, and remembers the choice. Map Gallery opens `/maps`.
 
 The explorer uses the [NOAA GFS model on AWS](https://registry.opendata.aws/noaa-gfs-bdp-pds/).
 `/api/wind/field?hour=0` selects the current UTC hour. Valid offsets are 0 through 24

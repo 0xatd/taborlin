@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import 'mapbox-gl/dist/mapbox-gl.css';
+import { THEME_BOOTSTRAP_SCRIPT } from './theme';
 import './globals.css';
 
 const title = 'Taborlin | Product engineering and commercial strategy';
@@ -21,8 +22,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" data-theme="wind" suppressHydrationWarning>
       <body className="font-sans antialiased">
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

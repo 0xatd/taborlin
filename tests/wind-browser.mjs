@@ -123,7 +123,7 @@ try {
       await page.waitForFunction(() => window.windProbe.lightning > 0, null, { timeout: 3000 });
     });
     await t.test('fullscreen gets native drag, zoom, forecast, units and retry controls', async () => {
-      await page.getByRole('button', { name: 'Wind map', exact: true }).click();
+      await page.goto(`${base}/?wind=map`);
       await page.locator('.wind-reading').waitFor();
       const center = await camera();
       const count = requests;
@@ -172,7 +172,7 @@ try {
       await page.mouse.move(700, 300);
       await page.mouse.wheel(0, 450);
       await page.waitForFunction(() => scrollY > 0, null, { timeout: 3000 });
-      await page.getByRole('button', { name: 'Disable wind background' }).click();
+      await page.getByRole('button', { name: 'Dark', exact: true }).click();
       assert.equal(await page.locator('.wind-mapbox').count(), 0);
       assert.deepEqual(errors, []);
     });
@@ -198,35 +198,35 @@ try {
     );
   }
 
-  await test('ambient wind starts on, stays scrollable, and remembers the toggle', async () => {
+  await test('ambient wind starts on, stays scrollable, and remembers the theme', async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await mockMap(page);
     await page.goto(`${base}/`);
-    const toggle = page.getByRole('button', { name: 'Disable wind background' });
-    await toggle.waitFor();
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
-    assert.equal(await toggle.getAttribute('title'), 'Disable wind background');
+    const wind = page.getByRole('button', { name: 'Wind', exact: true });
+    await wind.waitFor();
+    assert.equal(await wind.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.getByRole('link', { name: 'Map Gallery' }).getAttribute('href'), '/maps');
     assert.equal(await page.locator('[role=dialog]').count(), 0);
     assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden');
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 600);
     await page.waitForFunction(() => scrollY > 0);
-    await toggle.click();
-    const enable = page.getByRole('button', { name: 'Enable wind background' });
-    await enable.waitFor();
-    assert.equal(await enable.getAttribute('aria-pressed'), 'false');
-    assert.equal(await enable.getAttribute('title'), 'Enable wind background');
-    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'false');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Dark', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-theme')), 'dark');
     await page.locator('.wind-mapbox').waitFor({ state: 'detached' });
     await page.reload();
-    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
+    await page.getByRole('button', { name: 'Dark', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
     assert.equal(await page.locator('.wind-view').count(), 0);
-    await enable.click();
-    assert.equal(
-      await page.getByRole('button', { name: 'Disable wind background' }).getAttribute('aria-pressed'),
-      'true',
-    );
-    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'true');
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-theme')), 'light');
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    await page.getByRole('button', { name: 'Wind', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Wind', exact: true }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-theme')), 'wind');
     await page.locator('.wind-mapbox').waitFor();
     assert.equal(await page.locator('[role=dialog]').count(), 0);
     const halves = await page
@@ -242,35 +242,35 @@ try {
     await mockMap(page);
     await page.addInitScript(() => localStorage.setItem('taborlin-wind-mode', 'false'));
     await page.goto(`${base}/`);
-    const toggle = page.getByRole('button', { name: 'Disable wind background' });
-    await toggle.waitFor();
-    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    const wind = page.getByRole('button', { name: 'Wind', exact: true });
+    await wind.waitFor();
+    assert.equal(await wind.getAttribute('aria-pressed'), 'true');
     await page.locator('.wind-mapbox').waitFor();
-    await toggle.click();
-    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
-    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-wind-mode-v2')), 'false');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('taborlin-theme')), 'dark');
     await page.reload();
-    await page.getByRole('button', { name: 'Enable wind background' }).waitFor();
+    await page.getByRole('button', { name: 'Dark', exact: true }).waitFor();
     assert.equal(await page.locator('.wind-view').count(), 0);
     await page.close();
   });
 
-  await test('reduced motion defaults the ambient wind off without blocking an explicit choice', async () => {
+  await test('reduced motion still defaults to wind and can switch to dark', async () => {
     const page = await browser.newPage({
       viewport: { width: 1100, height: 700 },
       reducedMotion: 'reduce',
     });
     await mockMap(page);
     await page.goto(`${base}/`);
-    const enable = page.getByRole('button', { name: 'Enable wind background' });
-    await enable.waitFor();
-    assert.equal(await enable.getAttribute('aria-pressed'), 'false');
-    assert.equal(await page.locator('.wind-view').count(), 0);
-    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode-v2', 'true'));
+    const wind = page.getByRole('button', { name: 'Wind', exact: true });
+    await wind.waitFor();
+    assert.equal(await wind.getAttribute('aria-pressed'), 'true');
+    await page.locator('.wind-mapbox').waitFor();
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.locator('.wind-view').waitFor({ state: 'detached' });
+    await page.evaluate(() => localStorage.setItem('taborlin-theme', 'wind'));
     await page.reload();
-    const disable = page.getByRole('button', { name: 'Disable wind background' });
-    await disable.waitFor();
-    assert.equal(await disable.getAttribute('aria-pressed'), 'true');
+    await page.getByRole('button', { name: 'Wind', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Wind', exact: true }).getAttribute('aria-pressed'), 'true');
     await page.close();
   });
 
@@ -279,8 +279,8 @@ try {
     page.setDefaultTimeout(8000);
     await mockMap(page);
     await page.goto(base + '/?wind=0#work');
-    const open = page.getByRole('button', { name: 'Wind map', exact: true });
-    await open.click();
+    await page.locator('.wind-view').waitFor({ state: 'detached' });
+    await page.goto(base + '/?wind=map');
     await page.locator('.wind-reading').waitFor();
     assert.equal(new URL(page.url()).search, '?wind=map');
     await page.goBack();
@@ -289,8 +289,8 @@ try {
     await page.goForward();
     await page.getByRole('dialog', { name: 'Wind map' }).waitFor();
     await page.getByRole('button', { name: 'Close wind map' }).click();
-    await page.locator('.wind-view').waitFor({ state: 'detached' });
-    await page.evaluate(() => localStorage.setItem('taborlin-wind-mode-v2', 'false'));
+    await page.locator('[role=dialog]').waitFor({ state: 'detached' });
+    await page.evaluate(() => localStorage.setItem('taborlin-theme', 'dark'));
     await page.goto(base + '/?wind=map');
     await page.locator('.wind-reading').waitFor();
     await page.keyboard.press('Escape');

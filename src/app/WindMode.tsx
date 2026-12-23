@@ -1,7 +1,16 @@
 'use client';
 
 import type { Map as MapboxMap } from 'mapbox-gl';
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  applyTheme,
+  persistTheme,
+  readStoredTheme,
+  resolveTheme,
+  THEMES,
+  type Theme,
+} from './theme';
 import { legend, loadForecast, paintWind, windAt, type Forecast } from './wind-field';
 
 type WindVector = { x: number; y: number };
@@ -1234,34 +1243,25 @@ function WindView({ expanded, close }: { expanded: boolean; close: () => void })
   );
 }
 
-// Earlier versions saved "false" on every visit, even when nobody touched the
-// toggle, so the old key is ignored and only choices made from now on count.
-const WIND_STORAGE_KEY = 'taborlin-wind-mode-v2';
-
-/** URL and a saved toggle win. Otherwise the ambient background starts on. */
-function ambientWindEnabled(requested: string | null, saved: string | null, reduceMotion: boolean) {
-  if (requested && requested !== 'map') return ['1', 'true'].includes(requested);
-  if (saved === 'true') return true;
-  if (saved === 'false') return false;
-  return !reduceMotion;
-}
+const THEME_LABELS: Record<Theme, string> = { wind: 'Wind', dark: 'Dark', light: 'Light' };
 
 export default function WindMode({ children }: { children: React.ReactNode }) {
-  const [enabled, setEnabled] = useState(false);
+  const [theme, setTheme] = useState<Theme>('wind');
   const [expanded, setExpanded] = useState(false);
+  const [ready, setReady] = useState(false);
   const touched = useRef(false);
-  const open = useRef<HTMLButtonElement>(null);
+  const gallery = useRef<HTMLAnchorElement>(null);
+  const enabled = theme === 'wind';
 
   useEffect(() => {
     function sync() {
       const requested = new URLSearchParams(window.location.search).get('wind');
-      let saved: string | null = null;
-      try {
-        saved = localStorage.getItem(WIND_STORAGE_KEY);
-      } catch {}
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      setEnabled(ambientWindEnabled(requested, saved, reduceMotion));
+      const stored = readStoredTheme();
+      const next = resolveTheme(requested, stored.saved, stored.legacy);
+      setTheme(next);
       setExpanded(requested === 'map');
+      applyTheme(next, requested === 'map');
+      setReady(true);
     }
     if (!touched.current) sync();
     window.addEventListener('popstate', sync);
@@ -1269,9 +1269,15 @@ export default function WindMode({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('wind-mode-enabled', enabled);
-    return () => document.documentElement.classList.remove('wind-mode-enabled');
-  }, [enabled]);
+    if (!ready) return;
+    applyTheme(theme, expanded);
+  }, [ready, theme, expanded]);
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.classList.remove('wind-mode-enabled', 'wind-explorer');
+    };
+  }, []);
 
   const close = useCallback(() => {
     // Direct links have no in-site history entry to go back to.
@@ -1287,9 +1293,21 @@ export default function WindMode({ children }: { children: React.ReactNode }) {
 
   const wasExpanded = useRef(false);
   useEffect(() => {
-    if (!expanded && wasExpanded.current) open.current?.focus({ preventScroll: true });
+    if (!expanded && wasExpanded.current) gallery.current?.focus({ preventScroll: true });
     wasExpanded.current = expanded;
   }, [expanded]);
+
+  function chooseTheme(next: Theme) {
+    touched.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('wind')) {
+      url.searchParams.delete('wind');
+      window.history.replaceState(null, '', url);
+    }
+    setTheme(next);
+    persistTheme(next);
+    applyTheme(next, false);
+  }
 
   return (
     <>
@@ -1298,51 +1316,25 @@ export default function WindMode({ children }: { children: React.ReactNode }) {
         <div className="site-bar">
           {children}
           <div className="wind-actions">
-            <button
-              aria-label={enabled ? 'Disable wind background' : 'Enable wind background'}
-              title={enabled ? 'Disable wind background' : 'Enable wind background'}
-              aria-pressed={enabled}
-              onClick={() => {
-                touched.current = true;
-                const url = new URL(window.location.href);
-                if (url.searchParams.has('wind')) {
-                  url.searchParams.delete('wind');
-                  window.history.replaceState(null, '', url);
-                }
-                setEnabled(!enabled);
-                try {
-                  localStorage.setItem(WIND_STORAGE_KEY, String(!enabled));
-                } catch {}
-              }}
-            >
-              <WindToggleIcon />
-            </button>
-            <button
-              ref={open}
-              aria-label="Wind map"
-              aria-haspopup="dialog"
-              onClick={() => {
-                touched.current = true;
-                const url = new URL(window.location.href);
-                url.searchParams.set('wind', 'map');
-                window.history.pushState({ windExplorer: true }, '', url);
-                setExpanded(true);
-              }}
-            >
-              <span className="wind-label">Wind map</span>
-              <span className="map-label">Map</span>
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                aria-hidden="true"
-              >
-                <path d="M3 13L13 3M4 3h9v9" />
-              </svg>
-            </button>
+            <div className="theme-switch" role="group" aria-label="Background">
+              {THEMES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-mode={mode}
+                  aria-label={THEME_LABELS[mode]}
+                  title={THEME_LABELS[mode]}
+                  aria-pressed={theme === mode}
+                  onClick={() => chooseTheme(mode)}
+                >
+                  {THEME_LABELS[mode]}
+                </button>
+              ))}
+            </div>
+            <Link ref={gallery} href="/maps" className="map-gallery-link" aria-label="Map Gallery">
+              <span className="gallery-label">Map Gallery</span>
+              <span className="gallery-short">Maps</span>
+            </Link>
           </div>
         </div>
       </header>
