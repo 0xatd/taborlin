@@ -34,6 +34,56 @@ test('the second shelf framed map opens the gallery', async (t) => {
   assert.equal(await page.getByRole('link', { name: /us-grid\// }).getAttribute('href'), '/maps/us-grid');
 });
 
+test('the maps directory shows full-screen Matrix rain', async (t) => {
+  const page = await visit(t, '/maps');
+  await page.getByRole('heading', { name: 'Maps' }).waitFor();
+  const canvas = page.locator('.maps-rain');
+  await canvas.waitFor();
+  const box = await canvas.boundingBox();
+  assert.ok(box);
+  assert.ok(box.width >= 1270);
+  assert.ok(box.height >= 850);
+  await page.waitForFunction(() => {
+    const rain = document.querySelector('.maps-rain');
+    if (!(rain instanceof HTMLCanvasElement)) return false;
+    const ctx = rain.getContext('2d');
+    if (!ctx) return false;
+    const { data } = ctx.getImageData(0, 0, rain.width, rain.height);
+    let green = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (g > 48 && g > r * 1.35 && g > b * 1.15) green += 1;
+    }
+    return green > 80;
+  });
+  const stats = await canvas.evaluate((node) => {
+    const rain = /** @type {HTMLCanvasElement} */ (node);
+    const ctx = rain.getContext('2d');
+    if (!ctx) return { green: 0, pale: 0, samples: 0 };
+    const { data } = ctx.getImageData(0, 0, rain.width, rain.height);
+    let green = 0;
+    let pale = 0;
+    let samples = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      samples += 1;
+      if (g > 48 && g > r * 1.35 && g > b * 1.15) green += 1;
+      if (g > 170 && r > 140 && b > 140) pale += 1;
+    }
+    return { green, pale, samples };
+  });
+  assert.ok(stats.green > 80, `expected visible phosphor rain, got ${stats.green} green samples`);
+  assert.ok(stats.pale > 8, `expected pale leading glyphs, got ${stats.pale} pale samples`);
+  await page.locator('.maps-directory-panel').waitFor();
+  await page.getByRole('link', { name: '← /bookshelf' }).waitFor();
+  await page.getByRole('link', { name: /wind\// }).waitFor();
+  await page.getByRole('link', { name: /us-grid\// }).waitFor();
+});
+
 test('the directory opens the wind map and the grid map', async (t) => {
   const page = await visit(t, '/maps');
   await page.getByRole('heading', { name: 'Maps' }).waitFor();

@@ -2,7 +2,30 @@
 
 import { useEffect, useRef } from 'react';
 
-const GLYPHS = 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄ0123456789<>/maps';
+const GLYPHS =
+  'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789';
+
+const FONT_STACK =
+  '"Noto Sans Mono CJK JP","Noto Sans CJK JP","MS Gothic","Yu Gothic","Hiragino Kaku Gothic ProN","WenQuanYi Micro Hei Mono",ui-monospace,monospace';
+
+const HEAD = '#e8fff0';
+const PHOSPHOR = '#00ff41';
+const VOID = '#000000';
+
+type Column = {
+  y: number;
+  speed: number;
+  length: number;
+  glyphs: string[];
+};
+
+function pickGlyph() {
+  return GLYPHS[Math.floor(Math.random() * GLYPHS.length)] ?? '0';
+}
+
+function makeGlyphs(length: number) {
+  return Array.from({ length }, pickGlyph);
+}
 
 export function MatrixRain() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -10,46 +33,92 @@ export function MatrixRain() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let frame = 0;
-    let columns = 0;
-    let drops: number[] = [];
-    let speeds: number[] = [];
-    const fontSize = 15;
+    let width = 0;
+    let height = 0;
+    let fontSize = 16;
+    let colWidth = 16;
+    let columns: Column[] = [];
+
+    const resetColumn = (column: Column, scatter: boolean) => {
+      const rows = height / fontSize;
+      column.length = 16 + Math.floor(Math.random() * 18);
+      column.speed = 0.42 + Math.random() * 0.7;
+      column.glyphs = makeGlyphs(column.length + 2);
+      column.y = scatter ? Math.random() * (rows + column.length) - column.length : -Math.random() * 18;
+    };
 
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.round(window.innerWidth * dpr));
-      canvas.height = Math.max(1, Math.round(window.innerHeight * dpr));
-      canvas.style.width = window.innerWidth + 'px';
-      canvas.style.height = window.innerHeight + 'px';
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.max(1, Math.round(width * dpr));
+      canvas.height = Math.max(1, Math.round(height * dpr));
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      columns = Math.ceil(window.innerWidth / fontSize);
-      drops = Array.from({ length: columns }, () => Math.random() * -40);
-      speeds = Array.from({ length: columns }, () => 0.35 + Math.random() * 0.55);
-      ctx.fillStyle = '#05080d';
-      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+      fontSize = width < 640 ? 13 : 16;
+      ctx.font = `600 ${fontSize}px ${FONT_STACK}`;
+      colWidth = Math.max(11, Math.ceil(ctx.measureText('ｱ').width) + 1);
+      const count = Math.ceil(width / colWidth) + 1;
+      columns = Array.from({ length: count }, () => {
+        const column: Column = { y: 0, speed: 1, length: 20, glyphs: [] };
+        resetColumn(column, true);
+        return column;
+      });
+      ctx.fillStyle = VOID;
+      ctx.fillRect(0, 0, width, height);
+    };
+
+    const drawColumn = (column: Column, index: number, flicker: boolean) => {
+      const x = index * colWidth;
+      if (flicker && Math.random() > 0.82) {
+        const slot = Math.floor(Math.random() * column.glyphs.length);
+        column.glyphs[slot] = pickGlyph();
+      }
+
+      for (let t = column.length; t >= 0; t -= 1) {
+        const y = (column.y - t) * fontSize;
+        if (y < -fontSize || y > height + fontSize) continue;
+        const glyph = column.glyphs[t % column.glyphs.length] ?? '0';
+        if (t === 0) {
+          ctx.shadowColor = '#b7ffd0';
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = HEAD;
+          ctx.globalAlpha = 1;
+          ctx.fillText(glyph, x, y);
+        } else {
+          const fade = 1 - t / column.length;
+          ctx.shadowColor = PHOSPHOR;
+          ctx.shadowBlur = 3 + fade * 9;
+          ctx.fillStyle = PHOSPHOR;
+          ctx.globalAlpha = 0.18 + fade * 0.82;
+          ctx.fillText(glyph, x, y);
+        }
+      }
+      ctx.globalAlpha = 1;
     };
 
     const paint = (advance: boolean) => {
-      ctx.fillStyle = 'rgba(5, 8, 13, 0.16)';
-      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-      ctx.font = fontSize + 'px ui-monospace, SFMono-Regular, Menlo, monospace';
-      for (let i = 0; i < columns; i += 1) {
-        const glyph = GLYPHS[Math.floor(Math.random() * GLYPHS.length)] ?? '0';
-        const x = i * fontSize;
-        const y = drops[i] * fontSize;
-        const bright = i % 5 === 0;
-        ctx.fillStyle = bright ? 'rgba(56, 189, 248, 0.42)' : 'rgba(34, 211, 238, 0.28)';
-        ctx.fillText(glyph, x, y);
-        if (advance) {
-          drops[i] += speeds[i];
-          if (y > window.innerHeight && Math.random() > 0.975) drops[i] = Math.random() * -20;
-        }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = VOID;
+      ctx.fillRect(0, 0, width, height);
+      ctx.font = `600 ${fontSize}px ${FONT_STACK}`;
+      ctx.textBaseline = 'top';
+
+      const rows = height / fontSize;
+      for (let i = 0; i < columns.length; i += 1) {
+        const column = columns[i];
+        drawColumn(column, i, advance);
+        if (!advance) continue;
+        column.y += column.speed;
+        if (column.y - column.length > rows + 1) resetColumn(column, false);
       }
+      ctx.shadowBlur = 0;
     };
 
     resize();
@@ -62,10 +131,15 @@ export function MatrixRain() {
       frame = requestAnimationFrame(tick);
     }
 
-    window.addEventListener('resize', resize);
+    const onResize = () => {
+      resize();
+      paint(false);
+    };
+
+    window.addEventListener('resize', onResize);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
