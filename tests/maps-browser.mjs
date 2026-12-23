@@ -42,6 +42,7 @@ test('the gallery switches between the wind map and the grid sandbox', async (t)
   await page.locator('.sandbox-marker.plant').first().waitFor();
   await page.getByRole('button', { name: 'Generation', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Local Utilities', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Local Utilities', exact: true }).getAttribute('aria-pressed'), 'false');
   assert.equal(await page.getByRole('button', { name: 'Weather', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Natural Gas', exact: true }).count(), 0);
   await page.getByText('Wholesale Power Flow ($/sec)').waitFor();

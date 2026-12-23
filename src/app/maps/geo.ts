@@ -19,7 +19,7 @@ function ringsOf(geometry: Geometry): Coord[][] {
   return [];
 }
 
-function pointInRing(lon: number, lat: number, ring: Coord[]) {
+export function pointInRing(lon: number, lat: number, ring: Coord[]) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
     const [xi, yi] = ring[i];
@@ -28,6 +28,13 @@ function pointInRing(lon: number, lat: number, ring: Coord[]) {
     if (crosses) inside = !inside;
   }
   return inside;
+}
+
+export function containsPoint(geometry: Geometry, lon: number, lat: number) {
+  const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
+  if (!rings.length) return false;
+  const outer = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0]);
+  return pointInRing(lon, lat, outer);
 }
 
 export function interiorPoints(geometry: Geometry, count: number): Coord[] {

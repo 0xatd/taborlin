@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from './basemap';
-import { FlowCanvas, hubRadius, type FlowHub, type FlowLine, type FlowSink } from './flowCanvas';
-import { curve, interiorPoints, nearestPoint, nearestPoints } from './geo';
+import { FlowCanvas, hubRadius, type FlowHub } from './flowCanvas';
+import { buildFlowGraph, lineParts } from './gridGraph';
 import { fuelColor, fuelLabel, powerPlants } from './plants';
 import {
   dollarsPerSecForIso,
@@ -104,14 +104,6 @@ function midpoint(coords: [number, number][]) {
   return coords[Math.floor(coords.length / 2)] ?? coords[0] ?? [-96, 38];
 }
 
-function pathLength(coords: [number, number][]) {
-  let total = 0;
-  for (let i = 1; i < coords.length; i += 1) {
-    total += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
-  }
-  return total;
-}
-
 function nodeSize(mw: number) {
   return Math.round(16 + Math.min(10, hubRadius(mw) * 0.28));
 }
@@ -128,7 +120,7 @@ export function GridSandbox() {
   const flowRef = useRef<FlowCanvas | null>(null);
   const markersRef = useRef<MarkerHandle[]>([]);
   const hoverRef = useRef<{ source: string; id: string | number } | null>(null);
-  const utilitiesOn = useRef(true);
+  const utilitiesOn = useRef(false);
   const [areas, setAreas] = useState<FeatureCollection | null>(null);
   const [utilities, setUtilities] = useState<FeatureCollection | null>(null);
   const [lines, setLines] = useState<FeatureCollection | null>(null);
@@ -144,7 +136,7 @@ export function GridSandbox() {
   const [playing, setPlaying] = useState(false);
   const [scenario, setScenario] = useState<Scenario>('live');
   const [generationOn, setGenerationOn] = useState(true);
-  const [utilitiesVisible, setUtilitiesVisible] = useState(true);
+  const [utilitiesVisible, setUtilitiesVisible] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
 
   useEffect(() => {
@@ -462,8 +454,8 @@ export function GridSandbox() {
         source: 'utilities',
         paint: {
           'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#e2e8f0', '#94a3b8'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.4],
-          'line-opacity': 0.72,
+          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 0.9, 0.3],
+          'line-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.55, 0.16],
         },
       });
       map.on('mousemove', 'utility-fill', (event) => {
@@ -564,62 +556,25 @@ export function GridSandbox() {
     flowRef.current = flow;
     flow.resize();
     requestAnimationFrame(() => flow.resize());
-    const sampled: FlowLine[] = [];
-    if (transmissionBase) {
-      const ranked = transmissionBase.features
-        .map((feature, index) => {
-          const coords = lineCoords(feature.geometry);
-          return {
-            id: 'tx-' + String(feature.properties.OBJECTID ?? index),
-            coords,
-            congestion: 0,
-            speed: particleSpeed(420),
-            voltage: Number(feature.properties.VOLTAGE ?? 230),
-            length: pathLength(coords),
-          };
-        })
-        .filter((item) => item.coords.length > 1)
-        .sort((a, b) => b.voltage - a.voltage || b.length - a.length);
-      const arteries = ranked.filter((item) => item.voltage >= 345).slice(0, 1200);
-      const feeders = ranked.filter((item) => item.voltage < 345).sort((a, b) => b.length - a.length).slice(0, 1000);
-      sampled.push(...arteries, ...feeders);
-    }
-    const lineCoordsList = sampled.map((line) => line.coords);
-    const hubs: FlowHub[] = powerPlants.map((plant) => {
-      const nearby = nearestPoints([plant.lon, plant.lat], lineCoordsList, 3);
-      return {
-        id: plant.id,
-        lon: plant.lon,
-        lat: plant.lat,
-        mw: plant.mw,
-        color: hexRgb(fuelColor[plant.fuel]),
-        feeders: nearby.length
-          ? nearby.map((item, index) => curve([plant.lon, plant.lat], item.point, 0.1 + index * 0.08, 8))
-          : [[[plant.lon, plant.lat]]],
-        rate: 0.45,
-      };
-    });
-    const sinks: FlowSink[] = [];
-    if (utilities) {
-      for (const feature of utilities.features) {
-        const points = interiorPoints(feature.geometry, 3);
-        for (const point of points) {
-          const nearest = nearestPoint(point, lineCoordsList);
-          if (!nearest || Math.hypot(nearest.point[0] - point[0], nearest.point[1] - point[1]) > 2.4) continue;
-          sinks.push({
-            id: String(feature.properties.OBJECTID_1 ?? sinks.length) + '-' + sinks.length,
-            lon: point[0],
-            lat: point[1],
-            glow: 0.25,
-            approach: curve(nearest.point, point, 0.22, 9),
-          });
-          if (sinks.length >= 900) break;
-        }
-        if (sinks.length >= 900) break;
-      }
-    }
-    flow.setScene(sampled, hubs, sinks);
-    flow.setVisible(generationOn, utilitiesVisible);
+    const hubs: FlowHub[] = powerPlants.map((plant) => ({
+      id: plant.id,
+      lon: plant.lon,
+      lat: plant.lat,
+      mw: plant.mw,
+      color: hexRgb(fuelColor[plant.fuel]),
+      rate: 0.45,
+    }));
+    const graph = buildFlowGraph(
+      transmissionBase ? lineParts(transmissionBase.features) : [],
+      hubs,
+      (utilities?.features ?? []).map((feature) => ({
+        id: String(feature.properties.OBJECTID_1 ?? feature.id ?? ''),
+        customers: Number(feature.properties.CUSTOMERS ?? 0),
+        geometry: feature.geometry,
+      })),
+    );
+    flow.setScene(graph, hubs);
+    flow.setVisible(generationOn);
     flow.start();
 
     const onMoveStart = () => flow.setInteracting(true);
@@ -635,7 +590,7 @@ export function GridSandbox() {
     return () => {
       flow.stop();
     };
-  }, [generationOn, mapReady, transmissionBase, utilities, utilitiesVisible]);
+  }, [generationOn, mapReady, transmissionBase, utilities]);
 
   useEffect(() => {
     const flow = flowRef.current;
@@ -659,8 +614,8 @@ export function GridSandbox() {
     }
     flow.setHubRates(rates);
     flow.setHubOutput(output);
-    flow.setVisible(generationOn, utilitiesVisible);
-  }, [flows, generationOn, plants, transmissionBase, utilitiesVisible]);
+    flow.setVisible(generationOn);
+  }, [flows, generationOn, plants, transmissionBase]);
 
   useEffect(() => {
     const map = mapRef.current;

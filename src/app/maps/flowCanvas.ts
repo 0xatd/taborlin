@@ -1,17 +1,15 @@
-export type FlowLine = {
-  id: string;
-  coords: [number, number][];
-  congestion: number;
-  speed: number;
-};
+import { curve } from './geo';
+import {
+  edgeCoords,
+  outwardEdges,
+  peelTarget,
+  type DemandSink,
+  type FlowGraph,
+  type GraphHub,
+} from './gridGraph';
 
-export type FlowHub = {
-  id: string;
-  lon: number;
-  lat: number;
-  mw: number;
+export type FlowHub = GraphHub & {
   color: [number, number, number];
-  feeders: [number, number][][];
   rate: number;
 };
 
@@ -19,14 +17,6 @@ export function hubRadius(mw: number) {
   const t = Math.min(1, Math.sqrt(Math.max(mw, 180)) / Math.sqrt(7000));
   return 4 + Math.pow(t, 1.35) * 28;
 }
-
-export type FlowSink = {
-  id: string;
-  lon: number;
-  lat: number;
-  glow: number;
-  approach: [number, number][];
-};
 
 type ScreenPoint = { x: number; y: number };
 
@@ -37,16 +27,20 @@ type ScreenPath = {
 };
 
 type Particle = {
-  kind: 'emit' | 'grid' | 'sink';
-  path: number;
+  hub: number;
+  stage: 'feeder' | 'edge' | 'sink';
+  edge: number;
+  from: number;
+  sink: DemandSink | null;
+  path: [number, number][];
   t: number;
-  speed: number;
+  hops: number;
   color: [number, number, number];
 };
 
 type Flash = {
-  x: number;
-  y: number;
+  lon: number;
+  lat: number;
   age: number;
 };
 
@@ -100,26 +94,26 @@ function screenPath(coords: [number, number][], project: Projector['project']): 
   return { points, lengths, total };
 }
 
+function emitCount(mw: number) {
+  return Math.round(28 + Math.sqrt(Math.max(mw, 200)) * 0.9);
+}
+
 export class FlowCanvas {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
-  private lines: FlowLine[] = [];
+  private graph: FlowGraph | null = null;
   private hubs: FlowHub[] = [];
-  private sinks: FlowSink[] = [];
-  private linePaths: ScreenPath[] = [];
-  private hubPaths: ScreenPath[] = [];
-  private hubFeederStart: number[] = [];
-  private sinkPaths: ScreenPath[] = [];
   private hubScreen: { x: number; y: number; radius: number }[] = [];
   private particles: Particle[] = [];
   private flashes: Flash[] = [];
+  private screenCache = new Map<string, ScreenPath>();
+  private edgeFlow = new Map<string, { congestion: number; speed: number }>();
   private frame = 0;
   private running = false;
   private interacting = false;
   private reduceMotion = false;
   private generationOn = true;
-  private utilitiesOn = true;
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -134,21 +128,16 @@ export class FlowCanvas {
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  setScene(lines: FlowLine[], hubs: FlowHub[], sinks: FlowSink[]) {
-    this.lines = lines;
+  setScene(graph: FlowGraph, hubs: FlowHub[]) {
+    this.graph = graph;
     this.hubs = hubs;
-    this.sinks = sinks;
+    this.screenCache.clear();
     this.reproject();
     this.seed();
   }
 
   setFlow(values: Map<string, { congestion: number; speed: number }>) {
-    for (const line of this.lines) {
-      const next = values.get(line.id);
-      if (!next) continue;
-      line.congestion = next.congestion;
-      line.speed = next.speed;
-    }
+    this.edgeFlow = values;
   }
 
   setHubRates(values: Map<string, number>) {
@@ -166,9 +155,8 @@ export class FlowCanvas {
     this.reproject();
   }
 
-  setVisible(generationOn: boolean, utilitiesOn: boolean) {
+  setVisible(generationOn: boolean) {
     this.generationOn = generationOn;
-    this.utilitiesOn = utilitiesOn;
   }
 
   resize() {
@@ -182,21 +170,14 @@ export class FlowCanvas {
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.screenCache.clear();
     this.reproject();
     this.seed();
     this.draw(false);
   }
 
   reproject() {
-    this.linePaths = this.lines.map((line) => screenPath(line.coords, this.map.project));
-    this.hubPaths = [];
-    this.hubFeederStart = [];
-    for (const hub of this.hubs) {
-      this.hubFeederStart.push(this.hubPaths.length);
-      const feeders = hub.feeders.length ? hub.feeders : [[[hub.lon, hub.lat]] as [number, number][]];
-      for (const feeder of feeders) this.hubPaths.push(screenPath(feeder, this.map.project));
-    }
-    this.sinkPaths = this.sinks.map((sink) => screenPath(sink.approach, this.map.project));
+    this.screenCache.clear();
     this.hubScreen = this.hubs.map((hub) => {
       const point = this.map.project([hub.lon, hub.lat]);
       return { x: point.x, y: point.y, radius: hubRadius(hub.mw) };
@@ -210,6 +191,7 @@ export class FlowCanvas {
 
   setInteracting(interacting: boolean) {
     this.interacting = interacting;
+    if (interacting) this.flashes = [];
     this.reproject();
     this.draw(false);
   }
@@ -236,56 +218,144 @@ export class FlowCanvas {
     cancelAnimationFrame(this.frame);
   }
 
-  private budget() {
-    const area = this.width * this.height;
-    return Math.round(Math.min(3600, Math.max(1800, area / 360)));
-  }
-
   private seed() {
     const particles: Particle[] = [];
-    const budget = this.budget();
-    const emitCount = Math.max(this.hubs.length * 14, Math.round(budget * 0.42));
-    const gridCount = Math.round(budget * 0.38);
-    const sinkCount = Math.max(0, budget - gridCount);
-
-    for (let i = 0; i < gridCount; i += 1) {
-      const path = i % Math.max(1, this.lines.length);
-      if (!this.linePaths[path] || this.linePaths[path].total < 8) continue;
-      particles.push({
-        kind: 'grid',
-        path,
-        t: Math.random(),
-        speed: this.lines[path]?.speed ?? 0.008,
-        color: CYAN,
-      });
-    }
-    if (this.hubs.length) {
-      const perHub = Math.max(12, Math.round(emitCount / this.hubs.length));
-      this.hubs.forEach((hub, hubIndex) => {
-        const start = this.hubFeederStart[hubIndex] ?? 0;
-        const feederCount = Math.max(1, hub.feeders.length);
-        for (let i = 0; i < perHub; i += 1) {
-          particles.push({
-            kind: 'emit',
-            path: start + (i % feederCount),
-            t: (i / perHub) * 0.28,
-            speed: 0.016 + hub.rate * 0.028,
-            color: hub.color,
-          });
-        }
-      });
-    }
-    for (let i = 0; i < sinkCount && this.sinks.length; i += 1) {
-      const path = i % this.sinks.length;
-      particles.push({
-        kind: 'sink',
-        path,
-        t: Math.random(),
-        speed: 0.01 + (this.sinks[path]?.glow ?? 0.2) * 0.02,
-        color: [167, 243, 208],
-      });
-    }
+    this.hubs.forEach((hub, hubIndex) => {
+      const count = emitCount(hub.mw);
+      for (let i = 0; i < count; i += 1) {
+        const particle = this.spawn(hubIndex);
+        this.spread(particle, i / count);
+        particles.push(particle);
+      }
+    });
     this.particles = particles;
+  }
+
+  private spawn(hub: number): Particle {
+    const route = this.graph?.routes[hub];
+    return {
+      hub,
+      stage: 'feeder',
+      edge: -1,
+      from: route?.entry ?? 0,
+      sink: null,
+      path: route?.feeder ?? [],
+      t: 0,
+      hops: 0,
+      color: this.hubs[hub]?.color ?? CYAN,
+    };
+  }
+
+  private spread(particle: Particle, along: number) {
+    const steps = Math.floor(along * 10);
+    for (let i = 0; i < steps; i += 1) this.stepOff(particle);
+    particle.t = along;
+  }
+
+  private pickEdge(choices: number[]) {
+    const graph = this.graph;
+    if (!graph || !choices.length) return -1;
+    let total = 0;
+    const weights = choices.map((index) => {
+      const voltage = graph.edges[index]?.voltage ?? 230;
+      const weight = voltage >= 345 ? 3 : 1.4;
+      total += weight;
+      return weight;
+    });
+    let roll = Math.random() * total;
+    for (let i = 0; i < choices.length; i += 1) {
+      roll -= weights[i];
+      if (roll <= 0) return choices[i];
+    }
+    return choices[choices.length - 1];
+  }
+
+  private stepOff(particle: Particle) {
+    const graph = this.graph;
+    const hub = this.hubs[particle.hub];
+    const route = graph?.routes[particle.hub];
+    if (!graph || !hub || !route) {
+      Object.assign(particle, this.spawn(particle.hub));
+      return;
+    }
+
+    if (particle.stage === 'feeder') {
+      particle.from = route.entry;
+      const choices = outwardEdges(graph, route, route.entry, null);
+      const edge = this.pickEdge(choices);
+      if (edge < 0) {
+        this.beginSink(particle, route.entry);
+        return;
+      }
+      this.enterEdge(particle, edge, route.entry);
+      return;
+    }
+
+    if (particle.stage === 'edge') {
+      const edge = graph.edges[particle.edge];
+      if (!edge) {
+        Object.assign(particle, this.spawn(particle.hub));
+        return;
+      }
+      const arrived = edge.a === particle.from ? edge.b : edge.a;
+      particle.hops += 1;
+      const choices = outwardEdges(graph, route, arrived, particle.edge);
+      const next = this.pickEdge(choices);
+      if (next < 0) {
+        this.beginSink(particle, arrived);
+        return;
+      }
+      this.enterEdge(particle, next, arrived);
+      return;
+    }
+
+      const end = particle.path[particle.path.length - 1];
+    if (end) this.flashes.push({ lon: end[0], lat: end[1], age: 0 });
+    Object.assign(particle, this.spawn(particle.hub));
+  }
+
+  private enterEdge(particle: Particle, edgeIndex: number, from: number) {
+    const edge = this.graph?.edges[edgeIndex];
+    if (!edge) {
+      Object.assign(particle, this.spawn(particle.hub));
+      return;
+    }
+    particle.stage = 'edge';
+    particle.edge = edgeIndex;
+    particle.from = from;
+    particle.path = edgeCoords(edge, from);
+    particle.sink = null;
+  }
+
+  private beginSink(particle: Particle, node: number) {
+    const graph = this.graph;
+    const hub = this.hubs[particle.hub];
+    const route = graph?.routes[particle.hub];
+    if (!graph || !hub || !route) {
+      Object.assign(particle, this.spawn(particle.hub));
+      return;
+    }
+    const sink = peelTarget(graph, route, node, hub);
+    const origin = graph.nodes[node];
+    if (!sink || !origin) {
+      if (origin) this.flashes.push({ lon: origin.lon, lat: origin.lat, age: 0 });
+      Object.assign(particle, this.spawn(particle.hub));
+      return;
+    }
+    particle.stage = 'sink';
+    particle.from = node;
+    particle.sink = sink;
+    particle.path = curve([origin.lon, origin.lat], [sink.lon, sink.lat], 0.12, 7);
+    particle.t = 0;
+  }
+
+  private pathFor(particle: Particle) {
+    const key = particle.stage + ':' + particle.hub + ':' + particle.edge + ':' + particle.from + ':' + (particle.sink?.id ?? '');
+    const cached = this.screenCache.get(key);
+    if (cached) return cached;
+    const path = screenPath(particle.path, this.map.project);
+    this.screenCache.set(key, path);
+    return path;
   }
 
   private draw(advance: boolean) {
@@ -296,45 +366,37 @@ export class FlowCanvas {
 
     if (this.generationOn) this.drawHubs();
 
-    for (const particle of this.particles) {
-      if (particle.kind === 'emit' && !this.generationOn) continue;
-      if (particle.kind === 'sink' && !this.utilitiesOn) continue;
-      const path =
-        particle.kind === 'grid'
-          ? this.linePaths[particle.path]
-          : particle.kind === 'emit'
-            ? this.hubPaths[particle.path]
-            : this.sinkPaths[particle.path];
-      if (!path || path.total < 4) continue;
-
-      const line = particle.kind === 'grid' ? this.lines[particle.path] : null;
-      const speed =
-        particle.kind === 'grid'
-          ? (line?.speed ?? particle.speed) * 2.4
-          : particle.speed * (particle.kind === 'emit' ? 1.15 : 1.05);
-      if (advance && !this.reduceMotion) {
-        particle.t += speed;
-        if (particle.t > 1) {
-          particle.t -= 1;
-          if (particle.kind === 'sink') {
-            const end = path.points[path.points.length - 1];
-            if (end) this.flashes.push({ x: end.x, y: end.y, age: 0 });
+    if (this.generationOn) {
+      for (const particle of this.particles) {
+        const path = this.pathFor(particle);
+        if (!path || path.total < 2) continue;
+        const edge = particle.stage === 'edge' ? this.graph?.edges[particle.edge] : null;
+        const flow = edge ? this.edgeFlow.get(edge.id) : null;
+        const hub = this.hubs[particle.hub];
+        const speed =
+          particle.stage === 'edge'
+            ? (flow?.speed ?? 0.008) * 3.1
+            : 0.022 + (hub?.rate ?? 0.4) * 0.024;
+        if (advance && !this.reduceMotion) {
+          particle.t += speed;
+          let guard = 0;
+          while (particle.t >= 1 && guard < 6) {
+            particle.t -= 1;
+            this.stepOff(particle);
+            guard += 1;
           }
         }
-      }
-
-      const head = pointAt(path, particle.t);
-      const tailSpan = particle.kind === 'emit' ? 28 : particle.kind === 'grid' ? 34 : 22;
-      const tailT = Math.max(0, particle.t - Math.min(0.16, tailSpan / Math.max(path.total, tailSpan)));
-      const tail = pointAt(path, tailT);
-      const congestion = line?.congestion ?? 0;
-      const color =
-        particle.kind === 'grid'
-          ? mix(CYAN, WARM, Math.max(0, congestion - 0.08) / 0.92)
-          : particle.kind === 'sink'
+        const live = this.pathFor(particle);
+        if (!live || live.total < 2) continue;
+        const congestion = flow?.congestion ?? 0;
+        const color =
+          particle.stage === 'sink'
             ? ([186, 255, 214] as [number, number, number])
-            : particle.color;
-      this.drawComet(tail, head, color, particle.kind === 'emit' ? 2.8 : particle.kind === 'grid' ? 2.5 : 1.8);
+            : particle.stage === 'edge'
+              ? mix(particle.color, mix(CYAN, WARM, Math.max(0, congestion - 0.08) / 0.92), 0.28)
+              : particle.color;
+        this.drawTrail(live, Math.min(1, particle.t), color, particle.stage === 'feeder' ? 3.1 : 2.7);
+      }
     }
 
     this.drawFlashes(advance);
@@ -365,22 +427,30 @@ export class FlowCanvas {
     });
   }
 
-  private drawComet(tail: ScreenPoint, head: ScreenPoint, color: [number, number, number], width: number) {
+  private drawTrail(path: ScreenPath, t: number, color: [number, number, number], width: number) {
     const ctx = this.ctx;
-    const gradient = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
-    gradient.addColorStop(0, rgba(color, 0.05));
-    gradient.addColorStop(0.45, rgba(color, 0.55));
-    gradient.addColorStop(1, rgba(color, 1));
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = width;
+    const head = pointAt(path, t);
+    const tailT = Math.max(0, t - Math.min(0.22, 46 / Math.max(path.total, 46)));
+    const steps = 4;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < steps; i += 1) {
+      const a = pointAt(path, tailT + ((t - tailT) * i) / steps);
+      const b = pointAt(path, tailT + ((t - tailT) * (i + 1)) / steps);
+      ctx.strokeStyle = rgba(color, 0.18 + (i / steps) * 0.82);
+      ctx.lineWidth = width * (0.55 + (i / steps) * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = rgba(color, 1);
     ctx.beginPath();
-    ctx.moveTo(tail.x, tail.y);
-    ctx.lineTo(head.x, head.y);
-    ctx.stroke();
-    ctx.fillStyle = rgba(color, 0.95);
+    ctx.arc(head.x, head.y, width * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.beginPath();
-    ctx.arc(head.x, head.y, width * 0.55, 0, Math.PI * 2);
+    ctx.arc(head.x, head.y, width * 0.38, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -388,16 +458,17 @@ export class FlowCanvas {
     const ctx = this.ctx;
     this.flashes = this.flashes.filter((flash) => flash.age < 1);
     for (const flash of this.flashes) {
-      if (advance && !this.reduceMotion) flash.age += 0.08;
-      const radius = 3 + flash.age * 10;
-      const glow = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, radius);
-      glow.addColorStop(0, `rgba(220,255,240,${0.55 * (1 - flash.age)})`);
+      if (advance && !this.reduceMotion) flash.age += 0.06;
+      const point = this.map.project([flash.lon, flash.lat]);
+      const radius = 4 + flash.age * 14;
+      const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
+      glow.addColorStop(0, `rgba(220,255,240,${0.42 * (1 - flash.age)})`);
       glow.addColorStop(1, 'rgba(220,255,240,0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(flash.x, flash.y, radius, 0, Math.PI * 2);
+      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (this.flashes.length > 80) this.flashes.splice(0, this.flashes.length - 80);
+    if (this.flashes.length > 120) this.flashes.splice(0, this.flashes.length - 120);
   }
 }
