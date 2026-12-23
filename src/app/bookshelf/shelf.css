@@ -739,20 +739,29 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 .bs .legends .flat.painted > span { font-size:1.12em!important; }
 .bs .red-rising .painted { width:5.82em; }
 .bs .red-rising .jacket { width:12em; height:17.55em; }
+.bs .shelf-cluster {
+  display:flex; flex:none; align-items:flex-end;
+}
 .bs .desk-globe {
-  display:flex; flex:none; align-items:flex-end; justify-content:center;
-  width:7.4em; height:9.2em; margin:0 0 .02em .85em;
+  position:relative; display:flex; flex:none; align-items:flex-end; justify-content:center;
+  height:clamp(150px, 15.2em, 172px);
+  width:calc(clamp(150px, 15.2em, 172px) * 390 / 600);
+  margin:0 .1em 0 .55em;
   transform-origin:bottom center;
   transition:translate .22s ease, filter .22s ease;
 }
-.bs .desk-globe-object {
-  display:block; width:100%; height:100%;
-  filter:drop-shadow(0 .16em .14em #140c08c4) drop-shadow(0 .42em .55em #190f0a55);
+.bs .desk-globe::after {
+  content:''; position:absolute; left:14%; right:10%; bottom:-.18em; height:.62em;
+  border-radius:50%; pointer-events:none; z-index:-1;
+  background:radial-gradient(ellipse at 50% 50%, #120c09c7, #120c0900 72%);
 }
-.bs .desk-globe svg { display:block; width:100%; height:100%; }
+.bs .desk-globe-object {
+  display:block; width:100%; height:100%; object-fit:contain; object-position:bottom center;
+  filter:drop-shadow(0 .14em .12em #140c08d0) drop-shadow(0 .38em .48em #190f0a66);
+}
 .bs .desk-globe:is(:hover,:focus-visible) {
-  z-index:3; translate:0 -.38em;
-  filter:drop-shadow(0 0 .55em #d7c7a466) brightness(1.05);
+  z-index:3; translate:0 -.42em;
+  filter:drop-shadow(0 0 .7em #e7d3a888) brightness(1.06);
 }
 @media (prefers-reduced-motion:reduce) {
   .bs .desk-globe { transition:none; }
@@ -760,9 +769,16 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 }
 @container (width < 825px) {
   .bs .red-rising { font-size:1.7cqw; }
-  .bs .desk-globe { width:6.1em; height:7.6em; margin-left:.55em; }
+  .bs .desk-globe {
+    height:clamp(108px, 28vw, 150px);
+    width:calc(clamp(108px, 28vw, 150px) * 390 / 600);
+    margin-left:.7em;
+  }
 }
 .bs .journeys .jacket { width:10.75em; height:16.95em; }
+@container (825px <= width < 1100px) {
+  .bs .journeys .jacket { width:10.2em; }
+}
 .bs .journeys .jacket:nth-child(odd) { height:17.5em; }
 .bs .wheel .painted { width:4.37em; }
 .bs .stormlight .jacket { width:11.75em; height:17.9em; }

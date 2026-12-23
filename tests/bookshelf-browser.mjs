@@ -51,6 +51,7 @@ test('the homepage links to the public shelf and individual books can be shared'
   ]);
   assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('href'), '/maps');
   assert.equal(await page.getByRole('link', { name: 'Open the maps directory' }).getAttribute('title'), 'Maps');
+  assert.equal(await page.locator('.desk-globe img').getAttribute('src'), '/images/antique-globe.png');
   assert.deepEqual(await titles(page.locator('.classic-set button')), [
     'The Count of Monte Cristo',
     'King Arthur and His Knights of the Round Table',

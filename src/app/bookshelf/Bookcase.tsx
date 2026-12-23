@@ -266,8 +266,10 @@ export function Bookcase({ open }: { open: PickBook }) {
       </div>
       <div className="plank">
         <Bay name="red-rising" label="Red Rising">
-          {art(rising.slice(0, -1), 1)}
-          {face(rising.at(-1)!)}
+          <div className="shelf-cluster">
+            {art(rising.slice(0, -1), 1)}
+            {face(rising.at(-1)!)}
+          </div>
           <DeskGlobe />
         </Bay>
         <Bay name="journeys">{[hobbit, ...journeys, ...f.snow].map(face)}</Bay>
