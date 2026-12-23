@@ -264,7 +264,7 @@ body:has(.bs-dialog[open]) { overflow: hidden; }
   .plank:before,.plank:after { content:none; }
   .bay { display:flex; font-size:1.96cqw; --rail:max(5.7cqw,25px); }
   .bay:has(.little-sign) { font-size:1.6cqw; }
-  .bay:is(.law,.tarzan,.empires,.north,.prism,.mercenaries) { font-size:1.85cqw; }
+  .bay:is(.law,.tarzan,.empires,.north,.prism,.mercenaries,.crawler,.kings) { font-size:1.72cqw; }
   .bay:is(.legends,.classic-set,.wheel:not(:has(.little-sign))) { font-size:2.2cqw; }
   .bay .little-sign { width:14em; }
 }
@@ -742,11 +742,17 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 .bs .shelf-cluster {
   display:flex; flex:none; align-items:flex-end;
 }
+.bs .plank.globe-shelf {
+  height:calc(24.4em + var(--rail));
+  justify-content:flex-start;
+  gap:1.55em;
+  padding-inline:1.15em 1.05em;
+}
 .bs .desk-globe {
   position:relative; display:flex; flex:none; align-items:flex-end; justify-content:center;
-  height:clamp(150px, 15.2em, 172px);
-  width:calc(clamp(150px, 15.2em, 172px) * 390 / 600);
-  margin:0 .1em 0 .55em;
+  height:clamp(220px, 21.6em, 248px);
+  width:calc(clamp(220px, 21.6em, 248px) * 390 / 600);
+  margin:0 0 0 auto;
   transform-origin:bottom center;
   transition:translate .22s ease, filter .22s ease;
 }
@@ -769,15 +775,28 @@ html:has(.bs dialog[open]) { overflow:hidden; }
 }
 @container (width < 825px) {
   .bs .red-rising { font-size:1.7cqw; }
+  .bs .journeys {
+    font-size:1.85cqw;
+    min-height:calc(clamp(132px, 40vw, 200px) + var(--rail) + .4em);
+  }
+  .bs .globe-shelf { height:auto; gap:0; padding-inline:0; }
   .bs .desk-globe {
-    height:clamp(108px, 28vw, 150px);
-    width:calc(clamp(108px, 28vw, 150px) * 390 / 600);
-    margin-left:.7em;
+    height:clamp(124px, 38vw, 196px);
+    width:calc(clamp(124px, 38vw, 196px) * 390 / 600);
+    margin:0 0 0 .85em;
   }
 }
 .bs .journeys .jacket { width:10.75em; height:16.95em; }
+.bs .journeys .desk-globe { margin-left:auto; }
+.bs .crawler .jacket[title='Ender’s Game'],
+.bs .kings .jacket[title='Snow Crash'] { width:10.4em; height:16.7em; }
 @container (825px <= width < 1100px) {
   .bs .journeys .jacket { width:10.2em; }
+  .bs .plank.globe-shelf { gap:1.1em; padding-inline:.7em .65em; }
+  .bs .desk-globe {
+    height:clamp(210px, 22.4em, 236px);
+    width:calc(clamp(210px, 22.4em, 236px) * 390 / 600);
+  }
 }
 .bs .journeys .jacket:nth-child(odd) { height:17.5em; }
 .bs .wheel .painted { width:4.37em; }

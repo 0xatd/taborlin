@@ -180,17 +180,20 @@ function Bay({
   name,
   label,
   lamp,
+  lampAt = 'end',
   children,
 }: {
   name: string;
   label?: string;
   lamp?: keyof typeof lamps;
+  lampAt?: 'start' | 'end';
   children: ReactNode;
 }) {
   return (
     <div className={'bay ' + name}>
+      {lamp && lampAt === 'start' && <Sign place={lamp} />}
       <Volumes label={label}>{children}</Volumes>
-      {lamp && <Sign place={lamp} />}
+      {lamp && lampAt === 'end' && <Sign place={lamp} />}
     </div>
   );
 }
@@ -254,7 +257,7 @@ export function Bookcase({ open }: { open: PickBook }) {
   return (
     <section className="cabinet" aria-label="Bookshelves">
       <div className="plank">
-        <Bay name="west" label="Westeros" lamp="west">
+        <Bay name="west" label="Westeros" lamp="west" lampAt="start">
           {face(westeros[0])}
           {pile(westeros.slice(1), 2, f.fire[0])}
           {face(knight)}
@@ -264,15 +267,20 @@ export function Bookcase({ open }: { open: PickBook }) {
           {pile(winds.slice(1), 7)}
         </Bay>
       </div>
-      <div className="plank">
+      <div className="plank globe-shelf">
         <Bay name="red-rising" label="Red Rising">
           <div className="shelf-cluster">
             {art(rising.slice(0, -1), 1)}
             {face(rising.at(-1)!)}
           </div>
-          <DeskGlobe />
         </Bay>
-        <Bay name="journeys">{[hobbit, ...journeys, ...f.snow].map(face)}</Bay>
+        <div className="bay journeys">
+          <Volumes>
+            {face(hobbit)}
+            {face(journeys[0])}
+          </Volumes>
+          <DeskGlobe />
+        </div>
       </div>
       <div className="plank">
         <Bay name="wheel" label="The Wheel of Time · 1–7" lamp="wheel">
@@ -304,6 +312,7 @@ export function Bookcase({ open }: { open: PickBook }) {
         <Bay name="crawler" label="Dungeon Crawler Carl">
           {face(carl[0])}
           {art(carl.slice(1), 6)}
+          {face(journeys[1])}
         </Bay>
       </div>
       <div className="plank">
@@ -327,12 +336,12 @@ export function Bookcase({ open }: { open: PickBook }) {
         </Bay>
       </div>
       <div className="plank warhammer" role="group" aria-label="Warhammer">
-        <Bay name="wolves" label="Warhammer" lamp="warhammer">
+        <Bay name="wolves" label="Warhammer">
           {face(wolves[0])}
           {art(wolves.slice(1), 10)}
           {face(f.lion[0])}
         </Bay>
-        <Bay name="knights" label="Warhammer">
+        <Bay name="knights" label="Warhammer" lamp="warhammer">
           {[...knights, ...f.slayer].map(face)}
         </Bay>
       </div>
@@ -353,6 +362,7 @@ export function Bookcase({ open }: { open: PickBook }) {
             {face(f.nightAngel[0])}
             {f.nightAngel.slice(1).map(spine)}
           </Volumes>
+          {face(f.snow[0])}
         </Bay>
       </div>
       <div className="plank">
@@ -367,10 +377,11 @@ export function Bookcase({ open }: { open: PickBook }) {
         </Bay>
       </div>
       <div className="plank">
-        <Bay name="disc" lamp="discworld">
+        <div className="bay disc">
           <Volumes label="Discworld">{art(f.discworld, 11)}</Volumes>
+          <Sign place="discworld" />
           {face(f.lattes[0])}
-        </Bay>
+        </div>
         <Bay name="band">
           <Volumes label="The Witcher">{f.witcher.map(face)}</Volumes>
           <Volumes label="The Band">{f.band.map(face)}</Volumes>
