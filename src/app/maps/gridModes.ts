@@ -101,11 +101,18 @@ export function historicalPayload(base: EnergyFlowPayload, hour: number, weather
       const solar = region.fuelMw.solar > 40 ? mix.solarMw / region.fuelMw.solar : mix.solarMw > 40 ? 1 : 0.08;
       const wind = region.fuelMw.wind > 40 ? mix.windMw / region.fuelMw.wind : 1;
       const demandScale = mix.demandMw / Math.max(200, region.demandMw);
-      return reshape(region, demandScale, price, Math.max(0.04, solar), Math.max(0.2, wind));
+      const localHour = (new Date(target).getUTCHours() + region.lon / 15 + 24) % 24;
+      const noon = localHour >= 10.5 && localHour <= 14.5;
+      const renewableShare = (Math.max(0, mix.solarMw) + Math.max(0, mix.windMw)) / Math.max(1, mix.demandMw);
+      const noonPrice = noon ? price - renewableShare * 64 : price;
+      return reshape(region, demandScale, noonPrice, Math.max(0.04, solar), Math.max(0.2, wind));
     }
     const localHour = (new Date(target).getUTCHours() + region.lon / 15 + 24) % 24;
     const solar = localHour < 6.5 || localHour > 19 ? 0.06 : Math.max(0.08, Math.sin(((localHour - 6.5) / 12.5) * Math.PI));
-    return reshape(region, weatherDemandScale(hub, hourTemp), price, solar, 1);
+    const noon = localHour >= 10.5 && localHour <= 14.5;
+    const renewableShare = (region.fuelMw.solar + region.fuelMw.wind) / Math.max(1, region.demandMw);
+    const noonPrice = noon ? price - renewableShare * 72 : price;
+    return reshape(region, weatherDemandScale(hub, hourTemp), noonPrice, solar, 1);
   });
   return summarizePayload(base.source, new Date(target).toISOString(), regions, base.seams);
 }
@@ -120,7 +127,10 @@ export function simulatePayload(base: EnergyFlowPayload, weather: HubWeather[], 
     const solar = sim.solarPct / 100;
     const wind = sim.windPct / 100;
     const renewableDrop = (1 - solar) * 0.35 + (1 - wind) * 0.25;
-    const price = region.priceMwh * demandScale * (1 + renewableDrop) - (solar - 1) * 4;
+    const renewableShare = (region.fuelMw.solar * solar + region.fuelMw.wind * wind) / Math.max(1, region.demandMw);
+    const flood = Math.max(0, renewableShare - 0.34) * 95;
+    const surplus = Math.max(0, solar - 1) * 9 + Math.max(0, wind - 1) * 11;
+    const price = region.priceMwh * demandScale * (1 + renewableDrop) - (solar - 1) * 3 - flood - surplus;
     return reshape(region, demandScale, price, solar, wind);
   });
   return summarizePayload(base.source, base.asOf, regions, base.seams);

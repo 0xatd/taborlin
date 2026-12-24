@@ -101,7 +101,7 @@ export function isoWash(regionId: RegionId) {
 
 export function isoSeam(regionId: RegionId) {
   const [r, g, b] = REGION_META[regionId].family;
-  return `rgb(${Math.round(r * 0.72 + 18)} ${Math.round(g * 0.72 + 18)} ${Math.round(b * 0.72 + 18)})`;
+  return `rgb(${Math.min(255, r + 22)} ${Math.min(255, g + 22)} ${Math.min(255, b + 22)})`;
 }
 
 export const MAJOR_REGIONS: RegionId[] = [
@@ -127,11 +127,11 @@ export const REGION_META: Record<
   caiso: { name: 'CAISO', short: 'CAISO', lon: -119.7, lat: 36.9, retailCents: 28.6, family: [168, 58, 62] },
   isone: { name: 'ISO New England', short: 'ISO-NE', lon: -71.6, lat: 43.4, retailCents: 26.4, family: [78, 86, 158] },
   nyiso: { name: 'NYISO', short: 'NYISO', lon: -75.6, lat: 42.9, retailCents: 22.8, family: [46, 132, 98] },
-  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6, family: [118, 86, 158] },
-  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9, family: [78, 108, 138] },
+  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6, family: [148, 112, 186] },
+  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9, family: [92, 150, 126] },
   serc: { name: 'SERC / TVA', short: 'SERC', lon: -84.6, lat: 33.9, retailCents: 12.8, family: [156, 122, 62] },
   frcc: { name: 'FRCC', short: 'FRCC', lon: -81.7, lat: 28.3, retailCents: 14.1, family: [112, 124, 62] },
-  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2, family: [96, 108, 118] },
+  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2, family: [172, 136, 108] },
 };
 
 export function emptyFuel(): FuelMix {

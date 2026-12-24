@@ -801,6 +801,55 @@
 .energy-badge.is-iso {
   color: #d5e4dc;
 }
+.energy-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid rgba(214, 226, 234, 0.14);
+  border-radius: 8px;
+  background: transparent;
+  color: #c5d2dc;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.energy-share:hover,
+.energy-share.is-copied {
+  color: #e7eef4;
+  border-color: rgba(214, 226, 234, 0.28);
+}
+.energy-bill {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.energy-bill-nums {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.energy-bill-nums li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #d5dee6;
+  font-size: 12px;
+}
+.energy-bill-nums i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.energy-map.is-excess .energy-label span {
+  color: #9ad7e4;
+}
 .energy-layers {
   position: absolute;
   z-index: 4;
@@ -809,9 +858,9 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   width: max-content;
-  max-width: min(920px, calc(100% - 28px));
+  max-width: min(1120px, calc(100% - 20px));
   padding: 4px;
   border-radius: 999px;
   transform: translateX(-50%);
@@ -830,7 +879,7 @@
   cursor: pointer;
 }
 .energy-layers button {
-  padding: 5px 8px;
+  padding: 5px 7px;
   border-radius: 999px;
   font-size: 11px;
 }
@@ -1251,6 +1300,10 @@
   }
   .energy-badge {
     display: none;
+  }
+  .energy-share {
+    min-width: 26px;
+    height: 24px;
   }
   .energy-layers {
     left: 8px;
