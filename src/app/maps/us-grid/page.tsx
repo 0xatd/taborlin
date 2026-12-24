@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { EnergyFlowMap } from '../EnergyFlowMap';
 import '../maps.css';
 
@@ -12,9 +11,6 @@ export const metadata: Metadata = {
 export default function UsGridPage() {
   return (
     <div className="map-shell">
-      <Link href="/maps" className="map-shell-back">
-        ← /maps
-      </Link>
       <EnergyFlowMap />
     </div>
   );

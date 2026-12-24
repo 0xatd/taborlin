@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from './basemap';
 import {
@@ -150,12 +151,13 @@ function plantOutputs(plants: PlantPoint[], payload: EnergyFlowPayload) {
 }
 
 function liveStamp() {
-  return new Intl.DateTimeFormat('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: 'America/Los_Angeles',
-    timeZoneName: 'short',
-  }).format(new Date());
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: 'America/Los_Angeles',
+    }).format(new Date()) + ' PT'
+  );
 }
 
 function scenarioName(sim: SimControls) {
@@ -310,6 +312,7 @@ export function EnergyFlowMap() {
   const [search, setSearch] = useState('');
   const [searchNote, setSearchNote] = useState('');
   const [clock, setClock] = useState('');
+  const [mixTip, setMixTip] = useState('');
   const [plantHover, setPlantHover] = useState<{ id: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -429,8 +432,8 @@ export function EnergyFlowMap() {
             ],
             {
               padding: compact
-                ? { top: 132, right: 8, bottom: 40, left: 8 }
-                : { top: 128, right: 28, bottom: 36, left: 28 },
+                ? { top: 78, right: 8, bottom: 92, left: 8 }
+                : { top: 62, right: 28, bottom: 72, left: 28 },
               duration: 0,
               maxZoom: compact ? 3.15 : 4.15,
             },
@@ -1312,71 +1315,67 @@ export function EnergyFlowMap() {
             <span>${label.price.toFixed(0)}/MWh</span>
           </button>
         ))}
-        <div className="energy-chrome">
-        <div className="energy-modes" role="tablist" aria-label="Map mode">
-          {(['live', 'historical', 'simulation'] as MapMode[]).map((item) => (
-            <button key={item} type="button" role="tab" aria-selected={mode === item} className={mode === item ? 'is-active' : undefined} onClick={() => setMode(item)}>
-              {item === 'live' ? 'Live' : item === 'historical' ? 'Historical' : 'Simulation'}
-            </button>
-          ))}
-        </div>
-        <form
-          className="energy-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            runSearch();
-          }}
-        >
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Zip or city" aria-label="Zip or city search" />
-          <button type="submit">Go</button>
-          {searchNote && <span>{searchNote}</span>}
-        </form>
-        <header className="energy-hud">
-          <p className="energy-stamp">
-            {mode === 'live'
-              ? `${clock || 'Live'} · Live`
-              : mode === 'historical'
-                ? `${historyLabel(payload, hour)} · Historical`
-                : `${scenarioName(sim)} · Simulation`}
-          </p>
-          <div>
-            <span>Demand</span>
-            <b>{viewPayload.totals.demandGw.toFixed(1)} GW</b>
+        <header className="energy-header">
+          <div className="energy-header-left">
+            <Link href="/maps" className="energy-back">
+              ← /maps
+            </Link>
+            <div className="energy-modes" role="tablist" aria-label="Map mode">
+              {(['live', 'historical', 'simulation'] as MapMode[]).map((item) => (
+                <button key={item} type="button" role="tab" aria-selected={mode === item} className={mode === item ? 'is-active' : undefined} onClick={() => setMode(item)}>
+                  {item === 'live' ? 'Live' : item === 'historical' ? 'Historical' : 'Simulation'}
+                </button>
+              ))}
+            </div>
+            <form
+              className="energy-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                runSearch();
+              }}
+            >
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Zip" aria-label="Zip or city search" />
+              <button type="submit">Go</button>
+              {searchNote && <span>{searchNote}</span>}
+            </form>
           </div>
-          <div>
-            <span>Wholesale</span>
-            <b>${viewPayload.totals.wholesaleGenMPerHour.toFixed(1)}M/hr</b>
+          <div className="energy-header-right">
+            <p className="energy-stats">
+              <b>{viewPayload.totals.demandGw.toFixed(1)} GW</b>
+              <span aria-hidden="true">·</span>
+              <b>${viewPayload.totals.wholesaleGenMPerHour.toFixed(1)}M/hr wholesale</b>
+              <span aria-hidden="true">·</span>
+              <b>${viewPayload.totals.retailMPerHour.toFixed(1)}M/hr retail</b>
+              <span aria-hidden="true">·</span>
+              <span className="energy-stamp">
+                {mode === 'live'
+                  ? `${clock || 'Live'} · Live`
+                  : mode === 'historical'
+                    ? `${historyLabel(payload, hour)} · Historical`
+                    : `${scenarioName(sim)} · Simulation`}
+              </span>
+            </p>
+            <em className={'energy-badge is-' + viewPayload.source}>{sourceLabel(viewPayload.source)}</em>
           </div>
-          <div>
-            <span>Retail</span>
-            <b>${viewPayload.totals.retailMPerHour.toFixed(1)}M/hr</b>
-          </div>
-          <em className={'energy-badge is-' + viewPayload.source}>{sourceLabel(viewPayload.source)}</em>
           <div className="energy-mix" aria-label="National fuel mix">
             {MIX_BAR.map((key) => {
               const mix = viewPayload.totals.fuelMw ?? {};
               const total = Math.max(1, MIX_BAR.reduce((sum, fuel) => sum + (mix[fuel] ?? 0), 0));
               const share = (mix[key] ?? 0) / total;
-              return <i key={key} title={`${fuelLabel[key]} ${Math.round(share * 100)}%`} style={{ width: share * 100 + '%', background: fuelColor[key] }} />;
+              const tip = `${fuelLabel[key]} ${Math.round(share * 100)}%`;
+              return (
+                <i
+                  key={key}
+                  title={tip}
+                  style={{ width: share * 100 + '%', background: fuelColor[key] }}
+                  onMouseEnter={() => setMixTip(tip)}
+                  onMouseLeave={() => setMixTip('')}
+                />
+              );
             })}
           </div>
-          <div className="energy-mix-legend">
-            {MIX_BAR.map((key) => (
-              <span key={key}>
-                <i style={{ background: fuelColor[key] }} />
-                {fuelLabel[key]}
-              </span>
-            ))}
-          </div>
+          {mixTip && <span className="energy-mix-tip">{mixTip}</span>}
         </header>
-        <div className="energy-wire" role="group" aria-label="Wire color">
-          <button type="button" className={wireColor === 'voltage' ? 'is-active' : undefined} onClick={() => setWireColor('voltage')}>
-            Voltage
-          </button>
-          <button type="button" className={wireColor === 'price' ? 'is-active' : undefined} onClick={() => setWireColor('price')}>
-            Wholesale Price
-          </button>
-        </div>
         <div className="energy-layers" role="group" aria-label="Map layers">
           {LAYER_LABELS.map((layer) => (
             <button
@@ -1394,7 +1393,14 @@ export function EnergyFlowMap() {
               {layer.label}
             </button>
           ))}
-        </div>
+          <span className="energy-wire" role="group" aria-label="Wire color">
+            <button type="button" className={wireColor === 'voltage' ? 'is-active' : undefined} onClick={() => setWireColor('voltage')}>
+              Voltage
+            </button>
+            <button type="button" className={wireColor === 'price' ? 'is-active' : undefined} onClick={() => setWireColor('price')}>
+              Wholesale Price
+            </button>
+          </span>
         </div>
         <aside className="energy-legend" aria-label="ISO market scoreboard">
           <button type="button" className="energy-legend-toggle" onClick={() => setLegendOpen((open) => !open)}>

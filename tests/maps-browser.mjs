@@ -98,12 +98,29 @@ test('the directory opens the wind map and the grid map', async (t) => {
   await page.waitForURL(base + '/maps/us-grid');
   await page.locator('.energy-canvas canvas').waitFor();
   await page.locator('.energy-flow').waitFor();
-  await page.getByText('Demand', { exact: true }).waitFor();
-  await page.getByText('Wholesale', { exact: true }).waitFor();
-  await page.getByText('Retail', { exact: true }).waitFor();
+  await page.locator('.energy-header').waitFor();
+  await page.locator('.energy-stats').getByText(/\d+\.\d+ GW/).waitFor();
+  await page.locator('.energy-stats').getByText(/wholesale/).waitFor();
+  await page.locator('.energy-stats').getByText(/retail/).waitFor();
   await page.locator('.energy-stamp').waitFor();
   assert.match(await page.locator('.energy-stamp').innerText(), /Live/);
   await page.locator('.energy-mix').waitFor();
+  await page.locator('.energy-label').filter({ hasText: 'NWPP' }).waitFor();
+  const layout = await page.evaluate(() => {
+    const header = document.querySelector('.energy-header')?.getBoundingClientRect();
+    const layers = document.querySelector('.energy-layers')?.getBoundingClientRect();
+    const nwpp = [...document.querySelectorAll('.energy-label')].find((node) => node.textContent?.includes('NWPP'))?.getBoundingClientRect();
+    return {
+      headerTop: header?.top ?? -1,
+      headerHeight: header?.height ?? 999,
+      layersBottom: layers ? innerHeight - layers.bottom : -1,
+      nwppTop: nwpp?.top ?? -1,
+    };
+  });
+  assert.ok(layout.headerTop <= 1, `header should pin to the top, got ${layout.headerTop}`);
+  assert.ok(layout.headerHeight <= 56, `header should stay compact, got ${layout.headerHeight}`);
+  assert.ok(layout.layersBottom >= 0 && layout.layersBottom <= 24, `layers should sit at the bottom, got ${layout.layersBottom}`);
+  assert.ok(layout.nwppTop > layout.headerHeight, `NWPP should sit below the header, got ${layout.nwppTop}`);
   await page.locator('.energy-badge').waitFor();
   assert.match(await page.locator('.energy-badge').innerText(), /Live EIA|Live ISO|Baseline Snapshot/);
   await page.getByRole('button', { name: 'Control Areas', exact: true }).waitFor();
