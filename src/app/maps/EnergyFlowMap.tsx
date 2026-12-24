@@ -13,7 +13,6 @@ import {
   fuelColor,
   fuelLabel,
   fuelTotal,
-  isoShade,
   isoSeam,
   isoWash,
   priceStats,
@@ -797,17 +796,31 @@ export function EnergyFlowMap() {
     }
     const flow = flowRef.current;
     if (!flow) return;
-    const paths = dcFlows
-      .filter((branch) => branch.coords.length > 1 && Math.abs(branch.mw) >= 12 && (zoom >= 5.15 || branch.voltage >= 230))
-      .sort((a, b) => Math.abs(b.mw) - Math.abs(a.mw))
-      .slice(0, zoom >= 5.15 ? 1100 : 800)
-      .map((branch) => ({
-        id: 'tx-' + branch.id,
-        coords: branch.mw >= 0 ? branch.coords : [...branch.coords].reverse(),
-        mw: Math.abs(branch.mw),
-      }));
-    flow.setLines(paths);
-  }, [dcFlows, layers.transmission, lines, mapReady, zoom]);
+    const publish = () => {
+      const bounds = map.getBounds();
+      const west = bounds.getWest() - 0.4;
+      const south = bounds.getSouth() - 0.4;
+      const east = bounds.getEast() + 0.4;
+      const north = bounds.getNorth() + 0.4;
+      const solved = new Map(dcFlows.map((branch) => [branch.id, branch]));
+      const source = [...(lines ? lineInputsOf(lines) : []), ...(zoom >= 5.15 && feeders ? lineInputsOf(feeders) : [])];
+      const paths = source
+        .filter((line) => {
+          if (zoom < 5.15 && line.voltage < 230) return false;
+          return line.coords.some((point) => point[0] >= west && point[0] <= east && point[1] >= south && point[1] <= north);
+        })
+        .map((line) => {
+          const branch = solved.get(line.id);
+          const mw = branch?.mw ?? 0;
+          const coords = mw < 0 ? [...line.coords].reverse() : line.coords;
+          return { id: 'tx-' + line.id, coords, mw: Math.max(8, Math.abs(mw)) };
+        });
+      flow.setLines(paths);
+    };
+    publish();
+    map.on('moveend', publish);
+    return () => map.off('moveend', publish);
+  }, [dcFlows, feeders, layers.transmission, lines, mapReady, zoom]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1110,6 +1123,7 @@ export function EnergyFlowMap() {
             <span>${label.price.toFixed(0)}/MWh</span>
           </button>
         ))}
+        <div className="energy-chrome">
         <header className="energy-hud">
           <div>
             <span>Demand</span>
@@ -1143,11 +1157,15 @@ export function EnergyFlowMap() {
             </button>
           ))}
         </div>
+        </div>
         <aside className="energy-legend" aria-label="ISO footprints">
           <span>ISO footprints</span>
           <div className="energy-legend-swatches">
-            {MAJOR_REGIONS.map((id) => (
-              <i key={id} title={REGION_META[id].short} style={{ background: isoShade(id, 0.72) }} />
+            {[...MAJOR_REGIONS, 'west' as RegionId].map((id) => (
+              <span key={id}>
+                <i style={{ background: isoWash(id) }} />
+                {REGION_META[id].short}
+              </span>
             ))}
           </div>
           {plantsVisible && <small>Zoomed corridors: estimated DC power flow</small>}

@@ -15,9 +15,9 @@ type PathDraw = {
 
 function particleCount(mw: number, zoomed: boolean) {
   const mag = Math.abs(mw);
-  const base = zoomed ? 2 : 8;
-  const cap = zoomed ? 10 : 28;
-  return Math.max(base, Math.min(cap, Math.round(base + Math.sqrt(Math.max(mag, 40)) * (zoomed ? 0.12 : 0.28))));
+  const base = 1;
+  const cap = zoomed ? 3 : 4;
+  return Math.max(base, Math.min(cap, Math.round(base + Math.sqrt(Math.max(mag, 8)) * 0.08)));
 }
 
 function particleSpeed(mw: number) {
