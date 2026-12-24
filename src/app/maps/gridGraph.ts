@@ -27,6 +27,7 @@ export type GraphEdge = {
   b: number;
   coords: Coord[];
   voltage: number;
+  length: number;
 };
 
 export type GraphNode = {
@@ -136,7 +137,7 @@ function buildNodes(lines: GraphLine[]) {
     const b = locate(line.coords[line.coords.length - 1]);
     if (a === b) continue;
     const index = edges.length;
-    edges.push({ id: line.id, a, b, coords: line.coords, voltage: line.voltage });
+    edges.push({ id: line.id, a, b, coords: line.coords, voltage: line.voltage, length: edgeLength(line.coords) });
     nodes[a].edges.push(index);
     nodes[b].edges.push(index);
   }
@@ -154,7 +155,7 @@ export function searchFrom(graph: Pick<FlowGraph, 'nodes' | 'edges'>, start: num
     for (const edgeIndex of graph.nodes[node].edges) {
       const edge = graph.edges[edgeIndex];
       const next = edge.a === node ? edge.b : edge.a;
-      const nextDist = distTo[node] + Math.max(0.001, edgeLength(edge.coords));
+      const nextDist = distTo[node] + Math.max(0.001, edge.length);
       if (nextDist + 1e-6 < distTo[next]) {
         distTo[next] = nextDist;
         prevNode[next] = node;
@@ -164,10 +165,6 @@ export function searchFrom(graph: Pick<FlowGraph, 'nodes' | 'edges'>, start: num
     }
   }
   return { dist: distTo, prevNode, prevEdge };
-}
-
-function distancesFrom(nodes: GraphNode[], edges: GraphEdge[], start: number) {
-  return searchFrom({ nodes, edges }, start).dist;
 }
 
 const INDEX_CELL = 0.45;
@@ -293,8 +290,7 @@ function demandPoints(utilities: GraphUtility[]) {
 }
 
 export function buildFlowGraph(lines: GraphLine[], hubs: GraphHub[], utilities: GraphUtility[]): FlowGraph {
-  const oriented = lines.map((line) => ({ ...line, coords: orientOutward(line.coords, hubs) }));
-  const { nodes, edges } = buildNodes(oriented);
+  const { nodes, edges } = buildNodes(lines);
   const index = buildNodeIndex(nodes);
   const routes: PlantRoute[] = hubs.map((hub, routeIndex) => {
     const entry = nodes.length ? nearestNode(nodes, [hub.lon, hub.lat], index) : 0;
@@ -303,7 +299,7 @@ export function buildFlowGraph(lines: GraphLine[], hubs: GraphHub[], utilities: 
       hub: routeIndex,
       entry,
       feeder: curve([hub.lon, hub.lat], target, 0.08, 8),
-      dist: nodes.length ? distancesFrom(nodes, edges, entry) : [],
+      dist: [],
     };
   });
   return { nodes, edges, routes, sinks: demandPoints(utilities), index };

@@ -8,7 +8,7 @@ import {
 } from './gridGraph';
 import { isoForPoint, type Scenario, type StoryHour } from './sandbox';
 import { daylightFactor } from './terminator';
-import type { Fuel, PowerPlant } from './plants';
+import { buildPlantIndex, nearbyPlants, type Fuel, type PowerPlant } from './plants';
 import type { UtilityDemand } from './demand';
 import {
   applyScenarioWeather,
@@ -42,6 +42,24 @@ export type DispatchState = {
   utilityCorridors: Map<string, string[]>;
   plantCorridors: Map<string, string[]>;
 };
+
+export function emptyDispatch(plants: PowerPlant[] = []): DispatchState {
+  return {
+    plants: plants.map((plant) => ({
+      ...plant,
+      outputMw: Math.round(plant.mw * 0.45),
+      pullMw: 0,
+      servedUtilityIds: [],
+    })),
+    journeys: [],
+    plantToUtilities: new Map(),
+    utilityToPlants: new Map(),
+    corridorMw: new Map(),
+    corridorCongestion: new Map(),
+    utilityCorridors: new Map(),
+    plantCorridors: new Map(),
+  };
+}
 
 function hash01(value: string) {
   let hash = 2166136261;
@@ -93,6 +111,8 @@ function resourceOutput(
   const date = new Date(utcMs);
   const weather = plantWeather(plant, forecast, scenario, storyHour, weatherMs);
   if (plant.fuel === 'nuclear') return plant.mw * nuclearFactor(plant, storyHour);
+  if (plant.fuel === 'coal') return plant.mw * 0.62;
+  if (plant.fuel === 'other') return plant.mw * 0.48;
   if (plant.fuel === 'hydro') return plant.mw * hydroFactor(plant, storyHour);
   if (plant.fuel === 'solar') {
     const winterSoft = date.getUTCMonth() === 11 || date.getUTCMonth() <= 1 ? 0.78 : 1;
@@ -119,17 +139,33 @@ function plantScore(
     const dist = search.dist[node];
     if (Number.isFinite(dist)) return dist + 0.04;
   }
-  return geoDist([plant.lon, plant.lat], [utility.lon, utility.lat]) * 1.35;
+  return (geoDist([plant.lon, plant.lat], [utility.lon, utility.lat]) * 1.35) / Math.sqrt(Math.max(plant.mw, 80) / 180);
 }
 
-export function buildPlantSearches(graph: FlowGraph | null, plants: PowerPlant[]) {
+export function buildPlantSearches(graph: FlowGraph | null, plants: PowerPlant[], plantIds?: Iterable<string>) {
   const searches = new Map<string, GraphSearch>();
   if (!graph?.nodes.length) return searches;
+  const wanted = plantIds ? new Set(plantIds) : null;
   plants.forEach((plant, index) => {
+    if (wanted && !wanted.has(plant.id)) return;
     const entry = graph.routes[index]?.entry ?? nearestNode(graph.nodes, [plant.lon, plant.lat], graph.index);
     searches.set(plant.id, searchFrom(graph, entry));
   });
   return searches;
+}
+
+function ensureSearch(
+  searches: Map<string, GraphSearch>,
+  graph: FlowGraph,
+  plant: PowerPlant,
+  plantIndex: number,
+) {
+  const existing = searches.get(plant.id);
+  if (existing) return existing;
+  const entry = graph.routes[plantIndex]?.entry ?? nearestNode(graph.nodes, [plant.lon, plant.lat], graph.index);
+  const search = searchFrom(graph, entry);
+  searches.set(plant.id, search);
+  return search;
 }
 
 export function buildUtilityNodes(graph: FlowGraph | null, utilities: { id: string; lon: number; lat: number }[]) {
@@ -155,8 +191,9 @@ export function corridorsForUtility(
   for (const plantId of plantIds) {
     const plantIndex = plants.findIndex((plant) => plant.id === plantId);
     const route = graph.routes[plantIndex];
-    const search = searches.get(plantId);
-    if (!route || !search) continue;
+    const plant = plants[plantIndex];
+    if (!route || !plant) continue;
+    const search = ensureSearch(searches, graph, plant, plantIndex);
     const walked = pathFromSearch(graph, search, route.entry, target);
     for (const edgeId of walked.edgeIds) {
       if (!edgeIds.includes(edgeId)) edgeIds.push(edgeId);
@@ -177,8 +214,9 @@ export function runDispatch(
   cachedSearches?: Map<string, GraphSearch>,
   cachedUtilityNodes?: Map<string, number>,
 ): DispatchState {
-  const searches = cachedSearches ?? buildPlantSearches(graph, plants);
+  const searches = cachedSearches ?? new Map<string, GraphSearch>();
   const utilityNodes = cachedUtilityNodes ?? buildUtilityNodes(graph, utilities);
+  const plantIndex = buildPlantIndex(plants);
 
   const regionalDemand = new Map<string, number>();
   for (const utility of utilities) {
@@ -217,7 +255,7 @@ export function runDispatch(
   const rankedUtilities = utilities
     .filter((utility) => utility.demandMw > 0.4)
     .sort((a, b) => b.demandMw - a.demandMw);
-  const flowUtilities = new Set(rankedUtilities.slice(0, 220).map((utility) => utility.id));
+  const flowUtilities = new Set(rankedUtilities.slice(0, 72).map((utility) => utility.id));
 
   const plantToUtilities = new Map<string, string[]>();
   const utilityToPlants = new Map<string, string[]>();
@@ -225,7 +263,8 @@ export function runDispatch(
   const assignments: { plant: PowerPlant; utility: UtilityDemand; mw: number }[] = [];
 
   for (const utility of rankedUtilities) {
-    const scored = plants
+    const candidates = nearbyPlants(plantIndex, utility.lon, utility.lat, utility.demandMw > 800 ? 18 : 12);
+    const scored = (candidates.length ? candidates : plants.slice(0, 8))
       .map((plant) => ({ plant, score: plantScore(plant, utility, graph, searches, utilityNodes) }))
       .sort((a, b) => a.score - b.score)
       .slice(0, 4);
@@ -291,7 +330,7 @@ export function runDispatch(
     const utility = assignment.utility;
     const plantIndex = plants.findIndex((item) => item.id === plant.id);
     const route = graph?.routes[plantIndex];
-    const search = searches.get(plant.id);
+    const search = graph && route ? ensureSearch(searches, graph, plant, plantIndex) : undefined;
     let path: Coord[] = curve([plant.lon, plant.lat], [utility.lon, utility.lat], 0.1, 10);
     let edgeIds: string[] = [];
     if (graph && route && search && graph.nodes.length) {
@@ -346,7 +385,7 @@ export function runDispatch(
 }
 
 export function fuelMerit(fuel: Fuel) {
-  if (fuel === 'nuclear' || fuel === 'hydro') return 'Baseload';
+  if (fuel === 'nuclear' || fuel === 'hydro' || fuel === 'coal') return 'Baseload';
   if (fuel === 'solar' || fuel === 'wind') return 'Variable';
   return 'Peaker / load-following';
 }

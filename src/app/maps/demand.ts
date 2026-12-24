@@ -130,6 +130,12 @@ export function localWeatherAt(
   return applyScenarioWeather(raw, site.lon, site.lat, scenario, storyHour);
 }
 
+export function normalDemandMw(site: UtilitySite, utcMs: number) {
+  const localHour = localSolarHour(utcMs, site.lon);
+  const customers = Math.max(site.customers, site.customers === 0 ? 180 : site.customers);
+  return customers * MW_PER_CUSTOMER * diurnalLoad(localHour, utcMs);
+}
+
 export function estimateDemandMw(
   site: UtilitySite,
   scenario: Scenario,

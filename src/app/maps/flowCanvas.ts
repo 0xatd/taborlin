@@ -16,6 +16,19 @@ export type FlowJourneyDraw = {
   edgeIds: string[];
 };
 
+export type FlowBeam = {
+  id: string;
+  coords: [number, number][];
+  mw: number;
+  color: [number, number, number];
+};
+
+export type FlowSpur = {
+  id: string;
+  utilityId: string;
+  coords: [number, number][];
+};
+
 export function hubRadius(mw: number) {
   const t = Math.min(1, Math.sqrt(Math.max(mw, 180)) / Math.sqrt(7000));
   return 4 + Math.pow(t, 1.35) * 28;
@@ -29,20 +42,15 @@ type ScreenPath = {
   total: number;
 };
 
-type Particle = {
-  journey: number;
-  dist: number;
-};
-
-type Projector = {
-  project: (lngLat: [number, number]) => { x: number; y: number };
-};
-
 type Focus = {
   plantIds: Set<string>;
   utilityIds: Set<string>;
   edgeIds: Set<string>;
 } | null;
+
+type Projector = {
+  project: (lngLat: [number, number]) => { x: number; y: number };
+};
 
 const STRESS: [number, number, number] = [255, 138, 92];
 
@@ -89,12 +97,8 @@ function screenPath(coords: [number, number][], project: Projector['project']): 
   return { points, lengths, total };
 }
 
-function emitCount(mw: number) {
-  return Math.max(1, Math.round(2 + Math.sqrt(Math.max(mw, 8)) * 0.28));
-}
-
-function trailWidth(mw: number) {
-  return 0.9 + Math.min(2.4, Math.sqrt(Math.max(mw, 4)) * 0.12);
+function beamWidth(mw: number) {
+  return 1.1 + Math.min(4.8, Math.sqrt(Math.max(mw, 4)) * 0.16);
 }
 
 export class FlowCanvas {
@@ -103,9 +107,11 @@ export class FlowCanvas {
   private map: Projector;
   private hubs: FlowHub[] = [];
   private journeys: FlowJourneyDraw[] = [];
-  private hubScreen: { x: number; y: number; radius: number }[] = [];
-  private particles: Particle[] = [];
-  private screenCache = new Map<number, ScreenPath>();
+  private beams: FlowBeam[] = [];
+  private spurs: FlowSpur[] = [];
+  private journeyCache = new Map<number, ScreenPath>();
+  private beamCache = new Map<number, ScreenPath>();
+  private spurCache = new Map<number, ScreenPath>();
   private edgeCongestion = new Map<string, number>();
   private focus: Focus = null;
   private frame = 0;
@@ -127,12 +133,14 @@ export class FlowCanvas {
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  setScene(hubs: FlowHub[], journeys: FlowJourneyDraw[]) {
+  setScene(hubs: FlowHub[], journeys: FlowJourneyDraw[], beams: FlowBeam[] = [], spurs: FlowSpur[] = []) {
     this.hubs = hubs;
     this.journeys = journeys;
-    this.screenCache.clear();
-    this.reproject();
-    this.seed();
+    this.beams = beams;
+    this.spurs = spurs;
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
   }
 
   setCongestion(values: Map<string, number>) {
@@ -144,7 +152,6 @@ export class FlowCanvas {
       const next = values.get(hub.id);
       if (next !== undefined) hub.mw = next;
     }
-    this.reproject();
   }
 
   setFocus(focus: Focus) {
@@ -166,18 +173,16 @@ export class FlowCanvas {
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.screenCache.clear();
-    this.reproject();
-    this.seed();
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
     this.draw(false);
   }
 
   reproject() {
-    this.screenCache.clear();
-    this.hubScreen = this.hubs.map((hub) => {
-      const point = this.map.project([hub.lon, hub.lat]);
-      return { x: point.x, y: point.y, radius: hubRadius(hub.mw) };
-    });
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
   }
 
   clear() {
@@ -213,24 +218,33 @@ export class FlowCanvas {
     cancelAnimationFrame(this.frame);
   }
 
-  private seed() {
-    const particles: Particle[] = [];
-    this.journeys.forEach((journey, index) => {
-      const count = emitCount(journey.mw);
-      for (let i = 0; i < count; i += 1) {
-        particles.push({ journey: index, dist: (i / count) * 800 });
-      }
-    });
-    this.particles = particles.slice(0, 1600);
-  }
-
-  private pathFor(index: number) {
-    const cached = this.screenCache.get(index);
+  private journeyPath(index: number) {
+    const cached = this.journeyCache.get(index);
     if (cached) return cached;
     const journey = this.journeys[index];
     if (!journey) return null;
     const path = screenPath(journey.path, this.map.project);
-    this.screenCache.set(index, path);
+    this.journeyCache.set(index, path);
+    return path;
+  }
+
+  private beamPath(index: number) {
+    const cached = this.beamCache.get(index);
+    if (cached) return cached;
+    const beam = this.beams[index];
+    if (!beam) return null;
+    const path = screenPath(beam.coords, this.map.project);
+    this.beamCache.set(index, path);
+    return path;
+  }
+
+  private spurPath(index: number) {
+    const cached = this.spurCache.get(index);
+    if (cached) return cached;
+    const spur = this.spurs[index];
+    if (!spur) return null;
+    const path = screenPath(spur.coords, this.map.project);
+    this.spurCache.set(index, path);
     return path;
   }
 
@@ -249,91 +263,80 @@ export class FlowCanvas {
     return journey.edgeIds.some((id) => this.focus?.edgeIds.has(id));
   }
 
+  private strokePath(path: ScreenPath, color: [number, number, number], width: number, alpha: number) {
+    if (path.points.length < 2) return;
+    const ctx = this.ctx;
+    ctx.strokeStyle = rgba(color, alpha);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(path.points[0].x, path.points[0].y);
+    for (let i = 1; i < path.points.length; i += 1) {
+      ctx.lineTo(path.points[i].x, path.points[i].y);
+    }
+    ctx.stroke();
+  }
+
+  private drawShimmer(path: ScreenPath, color: [number, number, number], width: number, alpha: number, phase: number) {
+    if (path.total < 8) return;
+    const wave = this.reduceMotion ? 0.5 : (phase % 1);
+    const head = pointAt(path, wave);
+    const tail = pointAt(path, Math.max(0, wave - Math.min(0.18, 48 / path.total)));
+    const ctx = this.ctx;
+    ctx.strokeStyle = rgba(color, 0.55 * alpha);
+    ctx.lineWidth = width * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255,255,255,${0.55 * alpha})`;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, Math.max(1.1, width * 0.28), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   private draw(advance: boolean) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.globalCompositeOperation = 'lighter';
 
-    if (this.generationOn) this.drawHubs();
-
     if (this.generationOn) {
-      for (const particle of this.particles) {
-        const journey = this.journeys[particle.journey];
-        const path = this.pathFor(particle.journey);
-        if (!journey || !path || path.total < 2) continue;
-        const speed = 0.55 + Math.min(0.7, journey.mw / 1800);
-        if (advance && !this.reduceMotion) {
-          particle.dist = (particle.dist + speed) % path.total;
+      this.beams.forEach((beam, index) => {
+        const path = this.beamPath(index);
+        if (!path || path.total < 2) return;
+        const focused = !this.focus || this.focus.edgeIds.has(beam.id);
+        const width = beamWidth(beam.mw);
+        const alpha = focused ? 0.55 : 0.1;
+        this.strokePath(path, beam.color, width + 2.4, 0.16 * alpha);
+        this.strokePath(path, beam.color, width, 0.42 * alpha);
+        if (beam.mw > 8) {
+          this.drawShimmer(path, beam.color, width, alpha, (advance ? this.time / 2400 : 0) + index * 0.07);
         }
-        const t = path.total > 0 ? (particle.dist % path.total) / path.total : 0;
+      });
+
+      this.journeys.forEach((journey, index) => {
+        const path = this.journeyPath(index);
+        if (!path || path.total < 2) return;
         const congestion = this.journeyCongestion(journey);
         const color = mix(journey.color, STRESS, Math.max(0, congestion - 0.42) / 0.58);
         const focused = this.inFocus(journey);
-        this.drawTrail(path, t, color, trailWidth(journey.mw), focused ? 1 : 0.16);
-      }
+        const width = beamWidth(journey.mw);
+        const alpha = focused ? 1 : 0.14;
+        this.strokePath(path, color, width + 3.2, 0.12 * alpha);
+        this.strokePath(path, color, width, 0.38 * alpha);
+        this.drawShimmer(path, color, width, alpha, (advance ? this.time / 1800 : 0.35) + index * 0.11);
+      });
+
+      this.spurs.forEach((spur, index) => {
+        const path = this.spurPath(index);
+        if (!path || path.total < 2) return;
+        const focused = !this.focus || this.focus.utilityIds.has(spur.utilityId);
+        this.strokePath(path, [186, 214, 230], 0.8, focused ? 0.22 : 0.06);
+      });
     }
 
     ctx.globalCompositeOperation = 'source-over';
-  }
-
-  private drawHubs() {
-    const ctx = this.ctx;
-    const breath = 1 + Math.sin(this.time / 700) * 0.08;
-    this.hubs.forEach((hub, index) => {
-      const screen = this.hubScreen[index];
-      if (!screen) return;
-      const focused = !this.focus || this.focus.plantIds.has(hub.id);
-      const radius = screen.radius * breath * (0.92 + hub.rate * 0.2);
-      const halo = radius * (screen.radius > 16 ? 2.1 : 2.6);
-      const glow = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, halo);
-      const alpha = focused ? 1 : 0.22;
-      glow.addColorStop(0, rgba(hub.color, alpha));
-      glow.addColorStop(0.16, rgba(hub.color, 0.72 * alpha));
-      glow.addColorStop(0.48, rgba(hub.color, 0.22 * alpha));
-      glow.addColorStop(1, rgba(hub.color, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(screen.x, screen.y, halo, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = `rgba(255,255,255,${focused ? 0.96 : 0.28})`;
-      ctx.beginPath();
-      ctx.arc(screen.x, screen.y, Math.max(1.2, radius * 0.18), 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }
-
-  private drawTrail(
-    path: ScreenPath,
-    t: number,
-    color: [number, number, number],
-    width: number,
-    alpha: number,
-  ) {
-    const ctx = this.ctx;
-    const head = pointAt(path, t);
-    const tailSpan = Math.min(0.28, 62 / Math.max(path.total, 62));
-    const tailT = Math.max(0, t - tailSpan);
-    const steps = 6;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let i = 0; i < steps; i += 1) {
-      const a = pointAt(path, tailT + ((t - tailT) * i) / steps);
-      const b = pointAt(path, tailT + ((t - tailT) * (i + 1)) / steps);
-      ctx.strokeStyle = rgba(color, (0.08 + (i / steps) * 0.62) * alpha);
-      ctx.lineWidth = width * (0.4 + (i / steps) * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
-    ctx.fillStyle = rgba(color, alpha);
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, width * 0.7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = `rgba(255,255,255,${0.92 * alpha})`;
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, width * 0.34, 0, Math.PI * 2);
-    ctx.fill();
   }
 }
