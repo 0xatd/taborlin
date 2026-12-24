@@ -738,13 +738,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-width: min(640px, calc(100% - 28px));
+  max-width: min(760px, calc(100% - 28px));
   padding: 5px;
   border-radius: 12px;
 }
 .energy-layers button,
 .energy-close,
-.energy-pin {
+.energy-pill {
   border: 0;
   background: transparent;
   color: #c5d0da;
@@ -770,38 +770,62 @@
   left: 14px;
   bottom: 18px;
   display: grid;
-  grid-template-columns: auto 1fr auto auto auto;
-  align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 8px 10px;
   border-radius: 10px;
 }
-.energy-legend i {
+.energy-legend-swatches {
+  display: flex;
+  gap: 4px;
+}
+.energy-legend-swatches i {
   display: block;
-  width: 92px;
-  height: 7px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #346276, #3e7c76, #b0965c, #ba6c46, #a4443a);
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
 }
 .energy-legend small {
   color: #9aabba;
   font-size: 10px;
 }
-.energy-pin {
+.energy-pill {
   position: absolute;
   z-index: 2;
   transform: translate(-50%, -50%);
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(11, 16, 22, 0.72);
-  color: #dce6ee;
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  display: grid;
+  gap: 0;
+  padding: 3px 7px 4px;
+  border-radius: 8px;
+  background: rgba(11, 16, 22, 0.84);
+  color: #e7eef4;
+  text-align: left;
   white-space: nowrap;
 }
-.energy-pin.is-active {
+.energy-pill b {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.energy-pill span {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.energy-pill.is-active {
   background: #e7eef4;
   color: #10161d;
+}
+.energy-spark-wrap {
+  margin: 0 0 12px;
+}
+.energy-spark {
+  display: block;
+  width: 100%;
+}
+.energy-spark-labels {
+  display: flex;
+  justify-content: space-between;
+  color: #8b9aab;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 .energy-drawer {
   position: absolute;
@@ -825,7 +849,7 @@
   border-radius: 8px;
   color: #d5dee6;
   font-size: 12px;
-  background: #0b1016;
+  background: #0b1016 !important;
 }
 .energy-drawer h2 {
   margin: 4px 0 0;
@@ -985,5 +1009,8 @@
     left: 14px;
     width: auto;
     max-height: 36vh;
+  }
+  .energy-pill span {
+    display: none;
   }
 }

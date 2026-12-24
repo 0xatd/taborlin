@@ -13,11 +13,14 @@ import {
   fuelColor,
   fuelLabel,
   fuelTotal,
-  priceColor,
+  isoShade,
+  priceStats,
   regionForControlArea,
+  regionForPoint,
   sourceLabel,
   type EnergyFlowPayload,
   type EnergyRegion,
+  type FuelKey,
   type RegionId,
 } from './energyRegions';
 import { FlowArcs } from './flowArcs';
@@ -39,9 +42,19 @@ type FeatureCollection = {
   }[];
 };
 
+type PlantPoint = {
+  id: string;
+  name: string;
+  fuel: FuelKey | 'other';
+  lat: number;
+  lon: number;
+  mw: number;
+};
+
 type MapApi = {
   remove: () => void;
   resize: () => void;
+  getZoom: () => number;
   project: (lngLat: [number, number]) => { x: number; y: number };
   fitBounds: (
     bounds: [[number, number], [number, number]],
@@ -55,10 +68,6 @@ type MapApi = {
   setLayoutProperty: (id: string, name: string, value: string) => void;
   setPaintProperty: (id: string, name: string, value: unknown) => void;
   setFeatureState: (feature: { source: string; id: string | number }, state: Record<string, unknown>) => void;
-  queryRenderedFeatures: (
-    point: { x: number; y: number },
-    options?: { layers?: string[] },
-  ) => { properties?: Record<string, string | number | null> }[];
   on: (event: string, layerOrHandler: string | ((event: MapEvent) => void), handler?: (event: MapEvent) => void) => void;
   off: (event: string, handler: (event: MapEvent) => void) => void;
   getCanvas: () => HTMLCanvasElement;
@@ -69,7 +78,7 @@ type MapEvent = {
   features?: { id?: string | number; properties?: Record<string, string | number | null> }[];
 };
 
-type LayerKey = 'control' | 'retail' | 'transmission' | 'flows' | 'price' | 'weather' | 'outages';
+type LayerKey = 'control' | 'retail' | 'transmission' | 'flows' | 'price' | 'plants' | 'weather' | 'outages';
 
 const LAYER_LABELS: { id: LayerKey; label: string; soon?: boolean }[] = [
   { id: 'control', label: 'Control Areas' },
@@ -77,9 +86,21 @@ const LAYER_LABELS: { id: LayerKey; label: string; soon?: boolean }[] = [
   { id: 'transmission', label: '230kV+' },
   { id: 'flows', label: 'Flow Arcs' },
   { id: 'price', label: 'Price Heat' },
+  { id: 'plants', label: 'Major Plants' },
   { id: 'weather', label: 'Weather Alerts' },
   { id: 'outages', label: 'Outages', soon: true },
 ];
+
+const PLANT_FUELS = new Set(['gas', 'nuclear', 'wind', 'solar', 'hydro', 'coal']);
+
+const PILL_OFFSET: Partial<Record<RegionId, [number, number]>> = {
+  spp: [-22, 18],
+  miso: [20, -16],
+  nyiso: [-16, 10],
+  isone: [18, -12],
+  west: [16, 14],
+  caiso: [-10, 12],
+};
 
 function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
@@ -87,6 +108,30 @@ function emptyCollection(): FeatureCollection {
 
 function regionById(payload: EnergyFlowPayload, id: string | null) {
   return payload.regions.find((region) => region.id === id) ?? null;
+}
+
+function plantFuel(fuel: string): FuelKey | 'other' {
+  return PLANT_FUELS.has(fuel) ? (fuel as FuelKey) : 'other';
+}
+
+function Sparkline({ values }: { values: number[] }) {
+  const width = 248;
+  const height = 54;
+  const max = Math.max(...values, 1);
+  const min = Math.min(...values, 0);
+  const span = Math.max(0.001, max - min);
+  const points = values
+    .map((value, index) => {
+      const x = (index / Math.max(1, values.length - 1)) * width;
+      const y = height - ((value - min) / span) * (height - 8) - 4;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    })
+    .join(' ');
+  return (
+    <svg className="energy-spark" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} aria-hidden="true">
+      <polyline fill="none" stroke="#d5dee6" strokeWidth="1.6" points={points} />
+    </svg>
+  );
 }
 
 export function EnergyFlowMap() {
@@ -100,16 +145,21 @@ export function EnergyFlowMap() {
   const [utilities, setUtilities] = useState<FeatureCollection | null>(null);
   const [lines, setLines] = useState<FeatureCollection | null>(null);
   const [alerts, setAlerts] = useState<FeatureCollection | null>(null);
+  const [plants, setPlants] = useState<PlantPoint[]>([]);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
   const [selected, setSelected] = useState<RegionId | null>(null);
-  const [labels, setLabels] = useState<{ id: RegionId; x: number; y: number; short: string }[]>([]);
+  const [zoom, setZoom] = useState(3.4);
+  const [labels, setLabels] = useState<
+    { id: RegionId; x: number; y: number; short: string; price: number; dollars: number; cadence: string }[]
+  >([]);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     control: true,
     retail: false,
     transmission: false,
     flows: true,
     price: true,
+    plants: true,
     weather: false,
     outages: false,
   });
@@ -134,12 +184,6 @@ export function EnergyFlowMap() {
       .catch(() => {
         if (!controller.signal.aborted) setAreas(emptyCollection());
       });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
-    if (!layers.retail || utilities) return;
-    const controller = new AbortController();
     fetch('/api/grid/utilities', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Utilities unavailable');
@@ -149,8 +193,22 @@ export function EnergyFlowMap() {
       .catch(() => {
         if (!controller.signal.aborted) setUtilities(emptyCollection());
       });
+    fetch('/maps/us-plants.json', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Plants unavailable');
+        const data = (await response.json()) as { plants?: PlantPoint[] };
+        const major = (data.plants ?? [])
+          .filter((plant) => PLANT_FUELS.has(plant.fuel) && plant.mw >= 400)
+          .sort((a, b) => b.mw - a.mw)
+          .slice(0, 320)
+          .map((plant) => ({ ...plant, fuel: plantFuel(plant.fuel) }));
+        if (!controller.signal.aborted) setPlants(major);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPlants([]);
+      });
     return () => controller.abort();
-  }, [layers.retail, utilities]);
+  }, []);
 
   useEffect(() => {
     if (!layers.transmission || lines) return;
@@ -216,13 +274,16 @@ export function EnergyFlowMap() {
             ],
             {
               padding: compact
-                ? { top: 148, right: 10, bottom: 48, left: 10 }
+                ? { top: 132, right: 8, bottom: 40, left: 8 }
                 : { top: 92, right: 28, bottom: 36, left: 28 },
               duration: 0,
-              maxZoom: compact ? 2.85 : 4.15,
+              maxZoom: compact ? 3.15 : 4.15,
             },
           );
-          if (!cancelled) setMapReady(true);
+          if (!cancelled) {
+            setZoom(map.getZoom());
+            setMapReady(true);
+          }
         });
       } catch {
         if (!cancelled) setMapError(true);
@@ -270,15 +331,59 @@ export function EnergyFlowMap() {
             properties: {
               ...feature.properties,
               regionId,
-              fill: region ? priceColor(region.priceMwh) : '#243140',
-              price: region?.priceMwh ?? 0,
+              fill: isoShade(regionId, 0.45),
               isolated: regionId === 'ercot' ? 1 : 0,
+              dollars: region?.dollarsPerHour ?? 0,
             } as Record<string, string | number | null>,
           },
         ];
       }),
     };
   }, [areas, priceByRegion]);
+
+  const utilityAreas = useMemo(() => {
+    if (!utilities) return null;
+    const grouped = new Map<RegionId, { id: string; customers: number; feature: (typeof utilities.features)[number]; index: number }[]>();
+    utilities.features.forEach((feature, index) => {
+      const point = geometryCentroid(feature.geometry);
+      if (!point) return;
+      if (point[1] < 24 || point[1] > 50 || point[0] < -126 || point[0] > -66) return;
+      const regionId = regionForPoint(point[0], point[1]);
+      const customers = Math.max(0, Number(feature.properties.CUSTOMERS ?? 0) || 0);
+      const list = grouped.get(regionId) ?? [];
+      list.push({
+        id: String(feature.properties.OBJECTID_1 ?? feature.id ?? index),
+        customers,
+        feature,
+        index,
+      });
+      grouped.set(regionId, list);
+    });
+
+    const features = [...grouped.entries()].flatMap(([regionId, rows]) => {
+      const region = priceByRegion.get(regionId);
+      const totalCustomers = rows.reduce((sum, row) => sum + row.customers, 0) || 1;
+      const dollars = rows.map((row) => {
+        const demandMw = region ? region.demandMw * (row.customers / totalCustomers) : 0;
+        return demandMw * (region?.priceMwh ?? 0);
+      });
+      const peak = Math.max(...dollars, 1);
+      return rows.map((row, rowIndex) => {
+        const t = Math.log10(dollars[rowIndex] + 1) / Math.log10(peak + 1);
+        return {
+          ...row.feature,
+          id: row.feature.properties.OBJECTID_1 ?? row.feature.id ?? row.index,
+          properties: {
+            ...row.feature.properties,
+            regionId,
+            fill: isoShade(regionId, t),
+            dollars: Math.round(dollars[rowIndex]),
+          } as Record<string, string | number | null>,
+        };
+      });
+    });
+    return { type: 'FeatureCollection' as const, features };
+  }, [priceByRegion, utilities]);
 
   const centroids = useMemo(() => {
     const buckets = new Map<RegionId, Coord[]>();
@@ -305,6 +410,24 @@ export function EnergyFlowMap() {
     return next;
   }, [controlAreas, payload.regions]);
 
+  const plantFeatures = useMemo(() => {
+    return {
+      type: 'FeatureCollection' as const,
+      features: plants.map((plant) => ({
+        type: 'Feature' as const,
+        id: plant.id,
+        properties: {
+          id: plant.id,
+          name: plant.name,
+          fuel: plant.fuel,
+          mw: plant.mw,
+          color: plant.fuel === 'other' ? '#9aa7b2' : fuelColor[plant.fuel],
+        },
+        geometry: { type: 'Point', coordinates: [plant.lon, plant.lat] },
+      })),
+    };
+  }, [plants]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !controlAreas) return;
@@ -319,7 +442,7 @@ export function EnergyFlowMap() {
         source: 'control-areas',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.56, 0.46],
+          'fill-opacity': 0.18,
         },
       });
       map.addLayer({
@@ -328,8 +451,8 @@ export function EnergyFlowMap() {
         source: 'control-areas',
         paint: {
           'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#d5dee6', '#7d8c9a'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.4],
-          'line-opacity': 0.38,
+          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.45],
+          'line-opacity': 0.42,
         },
       });
       map.addLayer({
@@ -352,11 +475,9 @@ export function EnergyFlowMap() {
         const feature = event.features?.[0];
         if (feature?.id === undefined) return;
         map.getCanvas().style.cursor = 'pointer';
-        if (hoverRef.current?.id !== feature.id) {
-          clearHover();
-          hoverRef.current = { source: 'control-areas', id: feature.id };
-          map.setFeatureState(hoverRef.current, { hover: true });
-        }
+        if (hoverRef.current?.source === 'control-areas' && hoverRef.current.id !== feature.id) clearHover();
+        hoverRef.current = { source: 'control-areas', id: feature.id };
+        map.setFeatureState(hoverRef.current, { hover: true });
       });
       map.on('mouseleave', 'control-fill', () => {
         map.getCanvas().style.cursor = '';
@@ -371,11 +492,54 @@ export function EnergyFlowMap() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady || !utilityAreas) return;
+    const source = map.getSource('utilities');
+    if (source) {
+      source.setData(utilityAreas);
+    } else {
+      map.addSource('utilities', { type: 'geojson', data: utilityAreas, promoteId: 'OBJECTID_1' });
+      map.addLayer(
+        {
+          id: 'utility-fill',
+          type: 'fill',
+          source: 'utilities',
+          paint: {
+            'fill-color': ['get', 'fill'],
+            'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.62, 0.5],
+          },
+        },
+        map.getLayer('control-line') ? 'control-line' : undefined,
+      );
+      map.addLayer({
+        id: 'utility-line',
+        type: 'line',
+        source: 'utilities',
+        paint: {
+          'line-color': '#9aabba',
+          'line-width': 0.35,
+          'line-opacity': 0.22,
+        },
+      });
+      map.on('click', 'utility-fill', (event) => {
+        const regionId = String(event.features?.[0]?.properties?.regionId ?? '') as RegionId;
+        if (REGION_META[regionId]) setSelected(regionId);
+      });
+    }
+  }, [mapReady, utilityAreas]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady) return;
+    const showUtilities = Boolean(utilityAreas?.features.length) && (layers.price || layers.retail);
+    if (map.getLayer('utility-fill')) {
+      map.setLayoutProperty('utility-fill', 'visibility', showUtilities && layers.price ? 'visible' : 'none');
+    }
+    if (map.getLayer('utility-line')) {
+      map.setLayoutProperty('utility-line', 'visibility', layers.retail ? 'visible' : 'none');
+    }
     if (map.getLayer('control-fill')) {
       map.setLayoutProperty('control-fill', 'visibility', layers.control || layers.price ? 'visible' : 'none');
-      map.setPaintProperty('control-fill', 'fill-opacity', layers.price ? 0.4 : 0.08);
-      map.setPaintProperty('control-fill', 'fill-color', layers.price ? ['get', 'fill'] : '#1b2632');
+      map.setPaintProperty('control-fill', 'fill-opacity', showUtilities && layers.price ? 0.08 : layers.price ? 0.42 : 0.08);
     }
     if (map.getLayer('control-line')) {
       map.setLayoutProperty('control-line', 'visibility', layers.control ? 'visible' : 'none');
@@ -383,45 +547,7 @@ export function EnergyFlowMap() {
     if (map.getLayer('ercot-line')) {
       map.setLayoutProperty('ercot-line', 'visibility', layers.control || layers.price ? 'visible' : 'none');
     }
-  }, [layers.control, layers.price, mapReady, controlAreas]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady || !utilities) return;
-    const data = {
-      type: 'FeatureCollection' as const,
-      features: utilities.features.map((feature, index) => ({
-        ...feature,
-        id: feature.properties.OBJECTID_1 ?? feature.id ?? index,
-      })),
-    };
-    const source = map.getSource('utilities');
-    if (source) source.setData(data);
-    else {
-      map.addSource('utilities', { type: 'geojson', data, promoteId: 'OBJECTID_1' });
-      map.addLayer(
-        {
-          id: 'utility-line',
-          type: 'line',
-          source: 'utilities',
-          paint: {
-            'line-color': '#8ea0b0',
-            'line-width': 0.4,
-            'line-opacity': 0.28,
-          },
-        },
-        map.getLayer('control-line') ? 'control-line' : undefined,
-      );
-    }
-  }, [mapReady, utilities]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    if (map.getLayer('utility-line')) {
-      map.setLayoutProperty('utility-line', 'visibility', layers.retail ? 'visible' : 'none');
-    }
-  }, [layers.retail, mapReady, utilities]);
+  }, [layers.control, layers.price, layers.retail, mapReady, controlAreas, utilityAreas]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -457,6 +583,37 @@ export function EnergyFlowMap() {
       map.setLayoutProperty('transmission-line', 'visibility', layers.transmission ? 'visible' : 'none');
     }
   }, [layers.transmission, lines, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !plantFeatures.features.length) return;
+    const source = map.getSource('plants');
+    if (source) source.setData(plantFeatures);
+    else {
+      map.addSource('plants', { type: 'geojson', data: plantFeatures, promoteId: 'id' });
+      map.addLayer({
+        id: 'plant-core',
+        type: 'circle',
+        source: 'plants',
+        paint: {
+          'circle-color': ['get', 'color'],
+          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 400, 3.2, 1200, 5.4, 3000, 8.2, 7000, 11],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.62, 5.8, 0.94],
+          'circle-stroke-width': 0.6,
+          'circle-stroke-color': '#e7eef4',
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.55, 5.8, 0.9],
+        },
+      });
+    }
+  }, [mapReady, plantFeatures]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (map.getLayer('plant-core')) {
+      map.setLayoutProperty('plant-core', 'visibility', layers.plants ? 'visible' : 'none');
+    }
+  }, [layers.plants, mapReady, plantFeatures]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -522,9 +679,19 @@ export function EnergyFlowMap() {
         .map((region) => {
           const point = centroids.get(region.id) ?? [region.lon, region.lat];
           const projected = map.project(point);
-          return { id: region.id, x: projected.x, y: projected.y, short: region.short };
+          const offset = PILL_OFFSET[region.id] ?? [0, 0];
+          return {
+            id: region.id,
+            x: projected.x + offset[0],
+            y: projected.y + offset[1],
+            short: region.short,
+            price: region.priceMwh,
+            dollars: region.dollarsPerHour,
+            cadence: region.priceCadence,
+          };
         });
       setLabels(next);
+      setZoom(map.getZoom());
       flow.resize();
     };
     placeLabels();
@@ -572,7 +739,9 @@ export function EnergyFlowMap() {
 
   const retailMwh = selectedRegion ? selectedRegion.retailCents * 10 : 0;
   const spread = selectedRegion ? retailMwh - selectedRegion.priceMwh : 0;
-  const dollarsHour = selectedRegion ? selectedRegion.demandMw * selectedRegion.priceMwh : 0;
+  const dollarsHour = selectedRegion ? selectedRegion.dollarsPerHour : 0;
+  const spark = selectedRegion ? priceStats(selectedRegion.priceHistory, selectedRegion.priceMwh) : null;
+  const plantsVisible = layers.plants && zoom >= 4.05;
 
   return (
     <div className="energy-map">
@@ -583,8 +752,9 @@ export function EnergyFlowMap() {
           <button
             key={label.id}
             type="button"
-            className={'energy-pin' + (selected === label.id ? ' is-active' : '')}
+            className={'energy-pill' + (selected === label.id ? ' is-active' : '')}
             style={{ left: label.x, top: label.y }}
+            title={`${label.short} · $${label.price.toFixed(0)}/MWh · ${formatMoney(label.dollars)}/hr · ${label.cadence}`}
             onClick={() => {
               setSelected(label.id);
               const point = centroids.get(label.id);
@@ -593,7 +763,10 @@ export function EnergyFlowMap() {
               }
             }}
           >
-            {label.short}
+            <b>{label.short}</b>
+            <span>
+              ${label.price.toFixed(0)}/MWh · {formatMoney(label.dollars)}/hr
+            </span>
           </button>
         ))}
         <header className="energy-hud">
@@ -618,7 +791,7 @@ export function EnergyFlowMap() {
               type="button"
               aria-pressed={layers[layer.id]}
               disabled={layer.soon}
-              title={layer.soon ? 'Power outages slot — next layer' : undefined}
+              title={layer.soon ? 'Power outages slot — next layer' : layer.id === 'plants' ? 'Fades in as you zoom into a region' : undefined}
               className={layers[layer.id] ? 'is-active' : undefined}
               onClick={() => {
                 if (layer.soon) return;
@@ -629,14 +802,16 @@ export function EnergyFlowMap() {
             </button>
           ))}
         </div>
-        <aside className="energy-legend" aria-label="Wholesale price scale">
-          <span>$/MWh</span>
-          <i />
-          <small>20</small>
-          <small>45</small>
-          <small>80</small>
+        <aside className="energy-legend" aria-label="ISO color families and dollar demand">
+          <span>ISO · light to dark = $/hr</span>
+          <div className="energy-legend-swatches">
+            {MAJOR_REGIONS.map((id) => (
+              <i key={id} title={REGION_META[id].short} style={{ background: isoShade(id, 0.72) }} />
+            ))}
+          </div>
+          {plantsVisible && <small>Plants fade in with zoom</small>}
         </aside>
-        {selectedRegion && (
+        {selectedRegion && spark && (
           <aside className="energy-drawer" aria-live="polite">
             <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
               Close
@@ -644,8 +819,16 @@ export function EnergyFlowMap() {
             <p className="energy-kicker">{selectedRegion.isolated ? 'Isolated grid' : 'Balancing region'}</p>
             <h2>{selectedRegion.name}</h2>
             <p className="energy-stat">
-              {formatMw(selectedRegion.demandMw)} · ${selectedRegion.priceMwh.toFixed(1)}/MWh
+              {formatMw(selectedRegion.demandMw)} · ${selectedRegion.priceMwh.toFixed(1)}/MWh · {selectedRegion.priceCadence}
             </p>
+            <div className="energy-spark-wrap">
+              <Sparkline values={selectedRegion.priceHistory.map((point) => point.price)} />
+              <div className="energy-spark-labels">
+                <span>Min ${spark.min.toFixed(1)}</span>
+                <span>Now ${spark.now.toFixed(1)}</span>
+                <span>Peak ${spark.peak.toFixed(1)}</span>
+              </div>
+            </div>
             <div className="energy-stack" aria-hidden="true">
               {fuelRows.map((row) => (
                 <i key={row.key} style={{ width: row.share * 100 + '%', background: fuelColor[row.key] }} />

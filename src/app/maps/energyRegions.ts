@@ -15,6 +15,13 @@ export type RegionId =
 
 export type DataSource = 'eia' | 'iso' | 'baseline';
 
+export type PriceCadence = '5-min' | '15-min' | 'hourly';
+
+export type PricePoint = {
+  t: string;
+  price: number;
+};
+
 export type FuelMix = Record<FuelKey, number>;
 
 export type EnergyRegion = {
@@ -30,6 +37,9 @@ export type EnergyRegion = {
   retailCents: number;
   fuelMw: FuelMix;
   isolated?: boolean;
+  priceCadence: PriceCadence;
+  priceHistory: PricePoint[];
+  dollarsPerHour: number;
 };
 
 export type EnergySeam = {
@@ -88,28 +98,20 @@ export const MAJOR_REGIONS: RegionId[] = [
 
 export const REGION_META: Record<
   RegionId,
-  { name: string; short: string; lon: number; lat: number; retailCents: number }
+  { name: string; short: string; lon: number; lat: number; retailCents: number; family: [number, number, number] }
 > = {
-  pjm: { name: 'PJM', short: 'PJM', lon: -78.6, lat: 39.7, retailCents: 14.2 },
-  ercot: { name: 'ERCOT', short: 'ERCOT', lon: -99.4, lat: 31.5, retailCents: 13.4 },
-  miso: { name: 'MISO', short: 'MISO', lon: -90.4, lat: 41.6, retailCents: 13.1 },
-  caiso: { name: 'CAISO', short: 'CAISO', lon: -119.7, lat: 36.9, retailCents: 28.6 },
-  isone: { name: 'ISO New England', short: 'ISO-NE', lon: -71.6, lat: 43.4, retailCents: 26.4 },
-  nyiso: { name: 'NYISO', short: 'NYISO', lon: -75.6, lat: 42.9, retailCents: 22.8 },
-  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6 },
-  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9 },
-  serc: { name: 'SERC / TVA', short: 'SERC', lon: -84.6, lat: 33.9, retailCents: 12.8 },
-  frcc: { name: 'FRCC', short: 'FRCC', lon: -81.7, lat: 28.3, retailCents: 14.1 },
-  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2 },
+  pjm: { name: 'PJM', short: 'PJM', lon: -78.6, lat: 39.7, retailCents: 14.2, family: [46, 92, 168] },
+  ercot: { name: 'ERCOT', short: 'ERCOT', lon: -99.4, lat: 31.5, retailCents: 13.4, family: [196, 132, 52] },
+  miso: { name: 'MISO', short: 'MISO', lon: -90.4, lat: 41.6, retailCents: 13.1, family: [42, 138, 142] },
+  caiso: { name: 'CAISO', short: 'CAISO', lon: -119.7, lat: 36.9, retailCents: 28.6, family: [168, 58, 62] },
+  isone: { name: 'ISO New England', short: 'ISO-NE', lon: -71.6, lat: 43.4, retailCents: 26.4, family: [78, 86, 158] },
+  nyiso: { name: 'NYISO', short: 'NYISO', lon: -75.6, lat: 42.9, retailCents: 22.8, family: [46, 132, 98] },
+  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6, family: [118, 86, 158] },
+  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9, family: [78, 108, 138] },
+  serc: { name: 'SERC / TVA', short: 'SERC', lon: -84.6, lat: 33.9, retailCents: 12.8, family: [156, 122, 62] },
+  frcc: { name: 'FRCC', short: 'FRCC', lon: -81.7, lat: 28.3, retailCents: 14.1, family: [112, 124, 62] },
+  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2, family: [96, 108, 118] },
 };
-
-const PRICE_STOPS: { at: number; rgb: [number, number, number] }[] = [
-  { at: 18, rgb: [52, 98, 118] },
-  { at: 32, rgb: [62, 124, 118] },
-  { at: 46, rgb: [176, 150, 92] },
-  { at: 64, rgb: [186, 108, 70] },
-  { at: 96, rgb: [164, 68, 58] },
-];
 
 export function emptyFuel(): FuelMix {
   return { gas: 0, nuclear: 0, wind: 0, solar: 0, hydro: 0, coal: 0, storage: 0 };
@@ -119,26 +121,57 @@ export function fuelTotal(mix: FuelMix) {
   return FUEL_ORDER.reduce((sum, key) => sum + Math.max(0, mix[key]), 0);
 }
 
-export function priceRgb(price: number): [number, number, number] {
-  const value = Math.max(PRICE_STOPS[0].at, Math.min(PRICE_STOPS[PRICE_STOPS.length - 1].at, price));
-  for (let i = 1; i < PRICE_STOPS.length; i += 1) {
-    const prev = PRICE_STOPS[i - 1];
-    const next = PRICE_STOPS[i];
-    if (value <= next.at) {
-      const t = (value - prev.at) / (next.at - prev.at);
-      return [
-        Math.round(prev.rgb[0] + (next.rgb[0] - prev.rgb[0]) * t),
-        Math.round(prev.rgb[1] + (next.rgb[1] - prev.rgb[1]) * t),
-        Math.round(prev.rgb[2] + (next.rgb[2] - prev.rgb[2]) * t),
-      ];
-    }
-  }
-  return PRICE_STOPS[PRICE_STOPS.length - 1].rgb;
+function mixRgb(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
 }
 
-export function priceColor(price: number) {
-  const [r, g, b] = priceRgb(price);
+export function isoShade(regionId: RegionId, dollarT: number) {
+  const family = REGION_META[regionId].family;
+  const t = Math.max(0, Math.min(1, dollarT));
+  const light = mixRgb(family, [232, 236, 240], 0.58);
+  const dark = mixRgb(family, [12, 16, 22], 0.42);
+  const [r, g, b] = mixRgb(light, dark, t);
   return `rgb(${r} ${g} ${b})`;
+}
+
+export function regionForPoint(lon: number, lat: number): RegionId {
+  if (lon > -87.8 && lat < 31.05 && lat > 24.4) return 'frcc';
+  if (lon > -74.3 && lat > 40.9 && lat < 47.6) return 'isone';
+  if (lon > -79.9 && lon < -71.7 && lat > 40.4 && lat < 45.1) return 'nyiso';
+  if (lon > -91.6 && lon < -74.0 && lat > 36.4 && lat < 42.6) return 'pjm';
+  if (lon > -106.7 && lon < -93.4 && lat > 25.7 && lat < 36.6) return 'ercot';
+  if (lon < -114.0 && lat > 32.4 && lat < 42.1) return 'caiso';
+  if (lon > -104.2 && lon < -89.0 && lat > 33.0 && lat < 43.6) return 'spp';
+  if (lon > -97.5 && lon < -82.0 && lat > 36.0 && lat < 49.4) return 'miso';
+  if (lon < -110.5 && lat >= 42.0) return 'nwpp';
+  if (lon < -104.0) return 'west';
+  return 'serc';
+}
+
+export function baselineHistory(price: number, hours = 24): PricePoint[] {
+  const now = Date.now();
+  return Array.from({ length: hours }, (_, index) => {
+    const hour = hours - 1 - index;
+    const wave = 0.9 + 0.16 * Math.sin(((24 - hour) / 24) * Math.PI * 2 - 0.7);
+    return {
+      t: new Date(now - hour * 3_600_000).toISOString(),
+      price: Math.round(price * wave * 10) / 10,
+    };
+  });
+}
+
+export function priceStats(history: PricePoint[], fallback: number) {
+  const values = history.map((point) => point.price).filter((value) => Number.isFinite(value));
+  if (!values.length) return { min: fallback, now: fallback, peak: fallback };
+  return {
+    min: Math.min(...values),
+    now: values[values.length - 1] ?? fallback,
+    peak: Math.max(...values),
+  };
 }
 
 export function regionForControlArea(name: string): RegionId | null {
@@ -268,7 +301,15 @@ function mix(partial: Partial<FuelMix>): FuelMix {
 }
 
 export function baselineRegions(): EnergyRegion[] {
-  const rows: Array<Omit<EnergyRegion, 'name' | 'short' | 'lon' | 'lat' | 'retailCents' | 'generationMw'> & { generationMw?: number }> = [
+  const rows: Array<{
+    id: RegionId;
+    demandMw: number;
+    interchangeMw: number;
+    priceMwh: number;
+    fuelMw: FuelMix;
+    isolated?: boolean;
+    generationMw?: number;
+  }> = [
     {
       id: 'pjm',
       demandMw: 98400,
@@ -352,10 +393,14 @@ export function baselineRegions(): EnergyRegion[] {
   return rows.map((row) => {
     const meta = REGION_META[row.id];
     const generationMw = row.generationMw ?? fuelTotal(row.fuelMw);
+    const priceHistory = baselineHistory(row.priceMwh);
     return {
       ...meta,
       ...row,
       generationMw,
+      priceCadence: 'hourly' as const,
+      priceHistory,
+      dollarsPerHour: Math.round(row.demandMw * row.priceMwh),
     };
   });
 }
@@ -376,12 +421,18 @@ export function baselineSeams(): EnergySeam[] {
 }
 
 export function summarizePayload(source: DataSource, asOf: string, regions: EnergyRegion[], seams: EnergySeam[]): EnergyFlowPayload {
-  const demandMw = regions.reduce((sum, region) => sum + region.demandMw, 0);
-  const dollars = regions.reduce((sum, region) => sum + region.demandMw * region.priceMwh, 0);
+  const hydrated = regions.map((region) => ({
+    ...region,
+    dollarsPerHour: Math.round(region.demandMw * region.priceMwh),
+    priceHistory: region.priceHistory?.length ? region.priceHistory : baselineHistory(region.priceMwh),
+    priceCadence: region.priceCadence ?? 'hourly',
+  }));
+  const demandMw = hydrated.reduce((sum, region) => sum + region.demandMw, 0);
+  const dollars = hydrated.reduce((sum, region) => sum + region.dollarsPerHour, 0);
   return {
     source,
     asOf,
-    regions,
+    regions: hydrated,
     seams: seams.filter((seam) => seam.from !== 'ercot' && seam.to !== 'ercot' && Math.abs(seam.mw) >= 40),
     totals: {
       demandGw: Math.round((demandMw / 1000) * 10) / 10,

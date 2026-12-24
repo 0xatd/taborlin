@@ -5,20 +5,27 @@ type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
 };
 
+type ScreenPoint = { x: number; y: number };
+
 type ArcDraw = {
   id: string;
   from: RegionId;
   to: RegionId;
   mw: number;
   coords: Coord[];
+  particles: number[];
 };
 
 function arcWidth(mw: number) {
-  return 1.15 + Math.min(4.4, Math.sqrt(Math.max(mw, 40)) * 0.055);
+  return 1.05 + Math.min(3.6, Math.sqrt(Math.max(mw, 40)) * 0.048);
 }
 
-function arcSpeed(mw: number) {
-  return 0.00018 + Math.min(0.00042, mw / 18_000_000);
+function particleCount(mw: number) {
+  return Math.max(12, Math.min(36, Math.round(10 + Math.sqrt(Math.max(mw, 40)) * 0.48)));
+}
+
+function particleSpeed(mw: number) {
+  return 0.00011 + Math.min(0.00028, mw / 22_000_000);
 }
 
 export class FlowArcs {
@@ -26,6 +33,7 @@ export class FlowArcs {
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
   private arcs: ArcDraw[] = [];
+  private screen = new Map<string, { points: ScreenPoint[]; lengths: number[]; total: number }>();
   private frame = 0;
   private running = false;
   private visible = true;
@@ -34,7 +42,9 @@ export class FlowArcs {
   private height = 0;
   private dpr = 1;
   private time = 0;
+  private last = 0;
   private focus: RegionId | null = null;
+  private dirty = true;
 
   constructor(canvas: HTMLCanvasElement, map: Projector) {
     const ctx = canvas.getContext('2d');
@@ -46,14 +56,22 @@ export class FlowArcs {
   }
 
   setScene(seams: EnergySeam[], centroids: Map<RegionId, Coord>) {
+    const previous = new Map(this.arcs.map((arc) => [arc.id, arc.particles]));
     this.arcs = seams
       .map((seam) => {
         const from = centroids.get(seam.from);
         const to = centroids.get(seam.to);
         if (!from || !to) return null;
-        return { ...seam, coords: curve(from, to, 0.16, 28) };
+        const count = particleCount(seam.mw);
+        const kept = previous.get(seam.id);
+        const particles =
+          kept && kept.length === count
+            ? kept
+            : Array.from({ length: count }, (_, index) => (index + 0.15) / count);
+        return { ...seam, coords: curve(from, to, 0.16, 36), particles };
       })
       .filter((arc): arc is ArcDraw => Boolean(arc));
+    this.dirty = true;
   }
 
   setFocus(regionId: RegionId | null) {
@@ -75,7 +93,8 @@ export class FlowArcs {
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.draw();
+    this.dirty = true;
+    this.draw(0);
   }
 
   start() {
@@ -83,8 +102,10 @@ export class FlowArcs {
     this.running = true;
     const tick = (now: number) => {
       if (!this.running) return;
+      const dt = this.last ? Math.min(48, now - this.last) : 16;
+      this.last = now;
       this.time = now;
-      this.draw();
+      this.draw(dt);
       this.frame = requestAnimationFrame(tick);
     };
     this.frame = requestAnimationFrame(tick);
@@ -95,36 +116,62 @@ export class FlowArcs {
     cancelAnimationFrame(this.frame);
   }
 
-  private draw() {
+  private projectArcs() {
+    if (!this.dirty) return;
+    this.screen.clear();
+    for (const arc of this.arcs) {
+      const points = arc.coords.map((coord) => this.map.project(coord));
+      const lengths = [0];
+      let total = 0;
+      for (let i = 1; i < points.length; i += 1) {
+        total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+        lengths.push(total);
+      }
+      this.screen.set(arc.id, { points, lengths, total });
+    }
+    this.dirty = false;
+  }
+
+  private draw(dt: number) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     if (!this.visible) return;
+    this.projectArcs();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     for (const arc of this.arcs) {
-      const points = arc.coords.map((coord) => this.map.project(coord));
-      if (points.length < 2) continue;
+      const path = this.screen.get(arc.id);
+      if (!path || path.total < 10) continue;
       const focused = !this.focus || this.focus === arc.from || this.focus === arc.to;
       const width = arcWidth(arc.mw);
-      const alpha = focused ? 0.92 : 0.18;
+      const alpha = focused ? 0.9 : 0.16;
+      const glow = 0.18 + Math.min(0.28, arc.mw / 14000);
 
-      ctx.strokeStyle = `rgba(186, 206, 220, ${0.28 * alpha})`;
-      ctx.lineWidth = width + 2.2;
-      this.stroke(points);
+      ctx.strokeStyle = `rgba(176, 198, 214, ${glow * alpha})`;
+      ctx.lineWidth = width + 3.4;
+      this.stroke(path.points);
 
-      ctx.strokeStyle = `rgba(214, 226, 234, ${0.78 * alpha})`;
+      ctx.strokeStyle = `rgba(214, 226, 234, ${0.42 * alpha})`;
       ctx.lineWidth = width;
-      this.stroke(points);
+      this.stroke(path.points);
 
-      const phase = this.reduceMotion ? 0.55 : (this.time * arcSpeed(arc.mw) + arc.mw / 9000) % 1;
-      this.drawPulse(points, phase, width, alpha);
-      this.drawArrow(points, alpha, width);
+      if (!this.reduceMotion && dt > 0) {
+        const step = particleSpeed(arc.mw) * dt;
+        for (let i = 0; i < arc.particles.length; i += 1) {
+          arc.particles[i] = (arc.particles[i] + step) % 1;
+        }
+      }
+
+      const trail = Math.min(0.18, 42 / path.total);
+      for (const t of arc.particles) {
+        this.drawParticle(path, t, trail, width, alpha);
+      }
     }
   }
 
-  private stroke(points: { x: number; y: number }[]) {
+  private stroke(points: ScreenPoint[]) {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.moveTo(points[0].x, points[0].y);
@@ -132,62 +179,36 @@ export class FlowArcs {
     ctx.stroke();
   }
 
-  private drawPulse(points: { x: number; y: number }[], phase: number, width: number, alpha: number) {
-    const lengths = [0];
-    let total = 0;
-    for (let i = 1; i < points.length; i += 1) {
-      total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      lengths.push(total);
-    }
-    if (total < 12) return;
-    const headT = phase;
-    const tailT = Math.max(0, headT - Math.min(0.16, 42 / total));
-    const head = this.pointAt(points, lengths, total, headT);
-    const tail = this.pointAt(points, lengths, total, tailT);
+  private drawParticle(
+    path: { points: ScreenPoint[]; lengths: number[]; total: number },
+    t: number,
+    trail: number,
+    width: number,
+    alpha: number,
+  ) {
     const ctx = this.ctx;
-    ctx.strokeStyle = `rgba(244, 248, 250, ${0.9 * alpha})`;
-    ctx.lineWidth = Math.max(1.1, width * 0.55);
+    const head = this.pointAt(path, t);
+    const tail = this.pointAt(path, Math.max(0, t - trail));
+    ctx.strokeStyle = `rgba(236, 244, 248, ${0.22 * alpha})`;
+    ctx.lineWidth = Math.max(1.4, width * 0.9);
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
     ctx.lineTo(head.x, head.y);
     ctx.stroke();
-  }
-
-  private drawArrow(points: { x: number; y: number }[], alpha: number, width: number) {
-    const lengths = [0];
-    let total = 0;
-    for (let i = 1; i < points.length; i += 1) {
-      total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      lengths.push(total);
-    }
-    if (total < 16) return;
-    const tip = this.pointAt(points, lengths, total, Math.max(0.72, 1 - 22 / total));
-    const prev = this.pointAt(points, lengths, total, Math.max(0.64, 1 - 36 / total));
-    const angle = Math.atan2(tip.y - prev.y, tip.x - prev.x);
-    const size = 8 + width * 1.4;
-    const ctx = this.ctx;
-    ctx.fillStyle = `rgba(244, 248, 250, ${0.95 * alpha})`;
+    ctx.fillStyle = `rgba(244, 248, 250, ${0.92 * alpha})`;
     ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(tip.x - Math.cos(angle - 0.46) * size, tip.y - Math.sin(angle - 0.46) * size);
-    ctx.lineTo(tip.x - Math.cos(angle + 0.46) * size, tip.y - Math.sin(angle + 0.46) * size);
-    ctx.closePath();
+    ctx.arc(head.x, head.y, Math.max(1.15, width * 0.38), 0, Math.PI * 2);
     ctx.fill();
   }
 
-  private pointAt(
-    points: { x: number; y: number }[],
-    lengths: number[],
-    total: number,
-    t: number,
-  ) {
-    const target = Math.max(0, Math.min(1, t)) * total;
+  private pointAt(path: { points: ScreenPoint[]; lengths: number[]; total: number }, t: number) {
+    const target = Math.max(0, Math.min(1, t)) * path.total;
     let i = 1;
-    while (i < lengths.length && lengths[i] < target) i += 1;
-    const start = points[i - 1];
-    const end = points[i] ?? start;
-    const span = Math.max(0.0001, lengths[i] - lengths[i - 1]);
-    const local = (target - lengths[i - 1]) / span;
+    while (i < path.lengths.length && path.lengths[i] < target) i += 1;
+    const start = path.points[i - 1];
+    const end = path.points[i] ?? start;
+    const span = Math.max(0.0001, path.lengths[i] - path.lengths[i - 1]);
+    const local = (target - path.lengths[i - 1]) / span;
     return {
       x: start.x + (end.x - start.x) * local,
       y: start.y + (end.y - start.y) * local,

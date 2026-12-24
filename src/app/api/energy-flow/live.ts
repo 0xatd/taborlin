@@ -12,6 +12,8 @@ import {
   type EnergySeam,
   type FuelKey,
   type FuelMix,
+  type PriceCadence,
+  type PricePoint,
   type RegionId,
 } from '@/app/maps/energyRegions';
 
@@ -100,7 +102,20 @@ function lastNumeric(rows: string[][], column: number) {
 }
 
 function cloneRegions() {
-  return baselineRegions().map((region) => ({ ...region, fuelMw: { ...region.fuelMw } }));
+  return baselineRegions().map((region) => ({
+    ...region,
+    fuelMw: { ...region.fuelMw },
+    priceHistory: region.priceHistory.map((point) => ({ ...point })),
+  }));
+}
+
+function applyPrice(region: EnergyRegion, price: number, cadence: PriceCadence, history?: PricePoint[]) {
+  region.priceMwh = Math.round(price * 10) / 10;
+  region.priceCadence = cadence;
+  if (history?.length) region.priceHistory = history;
+  else region.priceHistory = region.priceHistory.map((point, index, all) =>
+    index === all.length - 1 ? { ...point, price: region.priceMwh } : point,
+  );
 }
 
 function regionMap(regions: EnergyRegion[]) {
@@ -211,7 +226,7 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
     fetchCaisoPrice(),
     fetchText('https://mis.nyiso.com/public/csv/pal/' + nyisoDayStamp() + 'pal.csv'),
     fetchText('https://mis.nyiso.com/public/csv/rtfuelmix/' + nyisoDayStamp() + 'rtfuelmix.csv'),
-    fetchText('https://mis.nyiso.com/public/realtime/realtime_zone_lbmp.csv'),
+    fetchText('https://mis.nyiso.com/public/csv/realtime/' + nyisoDayStamp() + 'realtime_zone.csv'),
     fetchText('https://mis.nyiso.com/public/csv/ExternalLimitsFlows/' + nyisoDayStamp() + 'ExternalLimitsFlows.csv'),
     fetchJson<{ data?: Array<{ demand?: number }> }>('https://www.ercot.com/api/1/services/read/dashboards/supply-demand.json'),
     fetchJson<{ data?: Record<string, Record<string, Record<string, { gen?: number }>>> }>(
@@ -224,6 +239,9 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
       'https://public-api.misoenergy.org/api/RealTimeTotalLoad',
     ),
     fetchText('https://portal.spp.org/chart-api/load-forecast/asFile'),
+    fetchJson<{ rtSppData?: Array<{ timestamp?: string; hbHubAvg?: number }> }>(
+      'https://www.ercot.com/api/1/services/read/dashboards/system-wide-prices.json',
+    ),
   ]);
 
   const caiso = byId.get('caiso');
@@ -253,7 +271,7 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
     }
   }
   if (caiso && tasks[2].status === 'fulfilled' && tasks[2].value) {
-    caiso.priceMwh = Math.round(tasks[2].value * 10) / 10;
+    applyPrice(caiso, tasks[2].value.price, '5-min', tasks[2].value.history);
     hits += 1;
   }
 
@@ -288,9 +306,22 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
   }
   if (nyiso && tasks[5].status === 'fulfilled') {
     const rows = parseCsv(tasks[5].value);
-    const prices = rows.slice(1).map((row) => Number(row[3])).filter((value) => Number.isFinite(value));
-    if (prices.length) {
-      nyiso.priceMwh = Math.round((prices.reduce((sum, value) => sum + value, 0) / prices.length) * 10) / 10;
+    const byStamp = new Map<string, number[]>();
+    for (const row of rows.slice(1)) {
+      const stamp = row[0];
+      const price = Number(row[3]);
+      if (!stamp || !Number.isFinite(price)) continue;
+      const list = byStamp.get(stamp) ?? [];
+      list.push(price);
+      byStamp.set(stamp, list);
+    }
+    const history = [...byStamp.entries()].map(([stamp, prices]) => ({
+      t: stamp,
+      price: Math.round((prices.reduce((sum, value) => sum + value, 0) / prices.length) * 10) / 10,
+    }));
+    const latest = history.at(-1);
+    if (latest) {
+      applyPrice(nyiso, latest.price, '5-min', history.slice(-288));
       hits += 1;
     }
   }
@@ -379,6 +410,20 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
     }
   }
 
+  if (ercot && tasks[12].status === 'fulfilled') {
+    const history = (tasks[12].value.rtSppData ?? [])
+      .map((row) => ({
+        t: row.timestamp ?? '',
+        price: Number(row.hbHubAvg),
+      }))
+      .filter((row) => row.t && Number.isFinite(row.price));
+    const latest = history.at(-1);
+    if (latest) {
+      applyPrice(ercot, latest.price, '15-min', history);
+      hits += 1;
+    }
+  }
+
   const spp = byId.get('spp');
   if (spp && tasks[11].status === 'fulfilled') {
     const rows = parseCsv(tasks[11].value);
@@ -404,7 +449,7 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
 
 async function fetchCaisoPrice() {
   const end = new Date();
-  const start = new Date(end.getTime() - 2 * 3_600_000);
+  const start = new Date(end.getTime() - 24 * 3_600_000);
   const stamp = (date: Date) =>
     date.getUTCFullYear() +
     String(date.getUTCMonth() + 1).padStart(2, '0') +
@@ -420,14 +465,16 @@ async function fetchCaisoPrice() {
     '&market_run_id=RTM&node=TH_NP15_GEN-APND';
   const response = await fetch(url, {
     cache: 'no-store',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(8000),
     headers: { 'User-Agent': UA },
   });
   if (!response.ok) throw new Error('CAISO LMP returned ' + response.status);
   const text = unzipFirstText(await response.arrayBuffer());
-  const rows = parseCsv(text).filter((row) => row[8] === 'LMP' && Number.isFinite(Number(row[13])));
-  const last = rows.at(-1);
-  return last ? Number(last[13]) : null;
+  const history = parseCsv(text)
+    .filter((row) => row[8] === 'LMP' && Number.isFinite(Number(row[13])))
+    .map((row) => ({ t: row[0], price: Math.round(Number(row[13]) * 10) / 10 }));
+  const last = history.at(-1);
+  return last ? { price: last.price, history } : null;
 }
 
 function applyEia(
