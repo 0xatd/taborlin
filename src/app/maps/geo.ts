@@ -30,6 +30,28 @@ export function pointInRing(lon: number, lat: number, ring: Coord[]) {
   return inside;
 }
 
+export function geometryCentroid(geometry: Geometry): Coord | null {
+  const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
+  if (!rings.length) return null;
+  const outer = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0]);
+  let area = 0;
+  let lon = 0;
+  let lat = 0;
+  for (let i = 0, j = outer.length - 1; i < outer.length; j = i, i += 1) {
+    const cross = outer[j][0] * outer[i][1] - outer[i][0] * outer[j][1];
+    area += cross;
+    lon += (outer[j][0] + outer[i][0]) * cross;
+    lat += (outer[j][1] + outer[i][1]) * cross;
+  }
+  if (Math.abs(area) < 1e-9) {
+    return [
+      outer.reduce((sum, point) => sum + point[0], 0) / outer.length,
+      outer.reduce((sum, point) => sum + point[1], 0) / outer.length,
+    ];
+  }
+  return [lon / (3 * area), lat / (3 * area)];
+}
+
 export function containsPoint(geometry: Geometry, lon: number, lat: number) {
   const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
   if (!rings.length) return false;
