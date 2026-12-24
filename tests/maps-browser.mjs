@@ -114,8 +114,8 @@ test('the directory opens the wind map and the grid map', async (t) => {
   assert.equal(await page.getByRole('button', { name: 'Outages', exact: true }).isDisabled(), true);
   assert.equal(await page.getByRole('button', { name: 'Flow Arcs', exact: true }).getAttribute('aria-pressed'), 'true');
   assert.equal(await page.getByRole('button', { name: 'Price Heat', exact: true }).getAttribute('aria-pressed'), 'true');
-  await page.getByText('ISO · light to dark = $/hr').waitFor();
-  await page.locator('.energy-pill').filter({ hasText: 'ERCOT' }).click({ force: true });
+  await page.getByText('ISO footprints').waitFor();
+  await page.locator('.energy-label').filter({ hasText: 'ERCOT' }).click({ force: true });
   await page.locator('.energy-drawer').waitFor();
   assert.match(await page.locator('.energy-drawer').innerText(), /ERCOT/);
   assert.match(await page.locator('.energy-drawer').innerText(), /MW/);

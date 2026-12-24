@@ -14,6 +14,7 @@ import {
   fuelLabel,
   fuelTotal,
   isoShade,
+  isoWash,
   priceStats,
   regionForControlArea,
   regionForPoint,
@@ -24,7 +25,9 @@ import {
   type RegionId,
 } from './energyRegions';
 import { FlowArcs } from './flowArcs';
-import { geometryCentroid, type Coord } from './geo';
+import { buildCorridors, METRO_HUBS } from './flowCorridors';
+import { containingArea, geometryCentroid, type Coord } from './geo';
+import { solveDcPowerFlow, type DcBranchFlow } from './dcpf';
 
 type Geometry = {
   type?: string;
@@ -71,6 +74,10 @@ type MapApi = {
   on: (event: string, layerOrHandler: string | ((event: MapEvent) => void), handler?: (event: MapEvent) => void) => void;
   off: (event: string, handler: (event: MapEvent) => void) => void;
   getCanvas: () => HTMLCanvasElement;
+  queryRenderedFeatures: (
+    point: { x: number; y: number },
+    options?: { layers?: string[] },
+  ) => { properties?: Record<string, string | number | null> }[];
 };
 
 type MapEvent = {
@@ -97,7 +104,7 @@ const PILL_OFFSET: Partial<Record<RegionId, [number, number]>> = {
   spp: [-22, 18],
   miso: [20, -16],
   nyiso: [-16, 10],
-  isone: [18, -12],
+  isone: [-8, -10],
   west: [16, 14],
   caiso: [-10, 12],
 };
@@ -112,6 +119,70 @@ function regionById(payload: EnergyFlowPayload, id: string | null) {
 
 function plantFuel(fuel: string): FuelKey | 'other' {
   return PLANT_FUELS.has(fuel) ? (fuel as FuelKey) : 'other';
+}
+
+function solveMapFlows(
+  lines: FeatureCollection,
+  plants: PlantPoint[],
+  utilityAreas: FeatureCollection,
+  payload: EnergyFlowPayload,
+) {
+  const lineInputs = lines.features.flatMap((feature, index) => {
+    const geometry = feature.geometry;
+    const coords =
+      geometry.type === 'LineString' && Array.isArray(geometry.coordinates)
+        ? (geometry.coordinates as number[][]).filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)
+        : [];
+    if (coords.length < 2) return [];
+    return [
+      {
+        id: String(feature.properties.OBJECTID ?? feature.id ?? index),
+        coords,
+        voltage: Number(feature.properties.VOLTAGE ?? 230),
+      },
+    ];
+  });
+  const loads = utilityAreas.features
+    .map((feature) => {
+      const point = geometryCentroid(feature.geometry);
+      if (!point) return null;
+      return {
+        id: String(feature.properties.OBJECTID_1 ?? feature.id ?? ''),
+        lon: point[0],
+        lat: point[1],
+        weight: Math.max(1, Math.sqrt(Math.max(0, Number(feature.properties.CUSTOMERS ?? 0) || 0))),
+        regionId: String(feature.properties.regionId ?? 'west') as RegionId,
+      };
+    })
+    .filter((load): load is NonNullable<typeof load> => Boolean(load));
+  return solveDcPowerFlow({
+    lines: lineInputs,
+    plants,
+    loads,
+    regions: payload.regions,
+    asOf: payload.asOf,
+  });
+}
+
+function geometryBox(geometry: Geometry): [number, number, number, number] | null {
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  const walk = (value: unknown) => {
+    if (!Array.isArray(value)) return;
+    if (typeof value[0] === 'number' && typeof value[1] === 'number') {
+      minLon = Math.min(minLon, value[0]);
+      minLat = Math.min(minLat, value[1]);
+      maxLon = Math.max(maxLon, value[0]);
+      maxLat = Math.max(maxLat, value[1]);
+      return;
+    }
+    for (const child of value) walk(child);
+  };
+  walk(geometry.coordinates);
+  if (!Number.isFinite(minLon)) return null;
+  return [minLon, minLat, maxLon, maxLat];
 }
 
 function Sparkline({ values }: { values: number[] }) {
@@ -146,9 +217,16 @@ export function EnergyFlowMap() {
   const [lines, setLines] = useState<FeatureCollection | null>(null);
   const [alerts, setAlerts] = useState<FeatureCollection | null>(null);
   const [plants, setPlants] = useState<PlantPoint[]>([]);
+  const [dcFlows, setDcFlows] = useState<DcBranchFlow[]>([]);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
-  const [selected, setSelected] = useState<RegionId | null>(null);
+  const [selected, setSelected] = useState<
+    | { kind: 'region'; id: RegionId }
+    | { kind: 'utility'; id: string }
+    | { kind: 'plant'; id: string }
+    | { kind: 'corridor'; id: string }
+    | null
+  >(null);
   const [zoom, setZoom] = useState(3.4);
   const [labels, setLabels] = useState<
     { id: RegionId; x: number; y: number; short: string; price: number; dollars: number; cadence: string }[]
@@ -218,7 +296,7 @@ export function EnergyFlowMap() {
   }, []);
 
   useEffect(() => {
-    if (!layers.transmission || lines) return;
+    if (lines) return;
     const controller = new AbortController();
     fetch('/api/grid/transmission-lines', { signal: controller.signal })
       .then(async (response) => {
@@ -230,7 +308,7 @@ export function EnergyFlowMap() {
         if (!controller.signal.aborted) setLines(emptyCollection());
       });
     return () => controller.abort();
-  }, [layers.transmission, lines]);
+  }, [lines]);
 
   useEffect(() => {
     if (!layers.weather || alerts) return;
@@ -338,7 +416,7 @@ export function EnergyFlowMap() {
             properties: {
               ...feature.properties,
               regionId,
-              fill: isoShade(regionId, 0.45),
+              fill: isoWash(regionId),
               isolated: regionId === 'ercot' ? 1 : 0,
               dollars: region?.dollarsPerHour ?? 0,
             } as Record<string, string | number | null>,
@@ -350,12 +428,23 @@ export function EnergyFlowMap() {
 
   const utilityAreas = useMemo(() => {
     if (!utilities) return null;
+    const hosts = (controlAreas?.features ?? []).map((area) => ({ area, box: geometryBox(area.geometry) }));
     const grouped = new Map<RegionId, { id: string; customers: number; feature: (typeof utilities.features)[number]; index: number }[]>();
     utilities.features.forEach((feature, index) => {
       const point = geometryCentroid(feature.geometry);
       if (!point) return;
       if (point[1] < 24 || point[1] > 50 || point[0] < -126 || point[0] > -66) return;
-      const regionId = regionForPoint(point[0], point[1]);
+      const hits = hosts
+        .filter((host) => host.box && point[0] >= host.box[0] && point[0] <= host.box[2] && point[1] >= host.box[1] && point[1] <= host.box[3])
+        .map((host) => ({ area: host.area, size: containingArea(host.area.geometry, point[0], point[1]) }))
+        .filter((hit) => hit.size !== null)
+        .sort((a, b) => (a.size ?? 0) - (b.size ?? 0));
+      const isoHost = hits.find((hit) => {
+        const id = String(hit.area.properties.regionId ?? '') as RegionId;
+        return id === 'caiso' || id === 'pjm' || id === 'ercot' || id === 'miso' || id === 'nyiso' || id === 'isone' || id === 'spp';
+      });
+      const host = isoHost?.area ?? hits[0]?.area;
+      const regionId = (String(host?.properties.regionId ?? '') as RegionId) || regionForPoint(point[0], point[1]);
       const customers = Math.max(0, Number(feature.properties.CUSTOMERS ?? 0) || 0);
       const list = grouped.get(regionId) ?? [];
       list.push({
@@ -374,23 +463,21 @@ export function EnergyFlowMap() {
         const demandMw = region ? region.demandMw * (row.customers / totalCustomers) : 0;
         return demandMw * (region?.priceMwh ?? 0);
       });
-      const peak = Math.max(...dollars, 1);
       return rows.map((row, rowIndex) => {
-        const t = Math.log10(dollars[rowIndex] + 1) / Math.log10(peak + 1);
         return {
           ...row.feature,
           id: row.feature.properties.OBJECTID_1 ?? row.feature.id ?? row.index,
           properties: {
             ...row.feature.properties,
             regionId,
-            fill: isoShade(regionId, t),
+            fill: isoWash(regionId),
             dollars: Math.round(dollars[rowIndex]),
           } as Record<string, string | number | null>,
         };
       });
     });
     return { type: 'FeatureCollection' as const, features };
-  }, [priceByRegion, utilities]);
+  }, [controlAreas, priceByRegion, utilities]);
 
   const centroids = useMemo(() => {
     const buckets = new Map<RegionId, Coord[]>();
@@ -416,6 +503,14 @@ export function EnergyFlowMap() {
     }
     return next;
   }, [controlAreas, payload.regions]);
+
+  useEffect(() => {
+    if (!lines?.features.length || !plants.length || !utilityAreas) return;
+    const timer = window.setTimeout(() => {
+      setDcFlows(solveMapFlows(lines, plants, utilityAreas, payload));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [lines, plants, utilityAreas, payload]);
 
   const plantFeatures = useMemo(() => {
     return {
@@ -449,7 +544,7 @@ export function EnergyFlowMap() {
         source: 'control-areas',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': 0.18,
+          'fill-opacity': 0.22,
         },
       });
       map.addLayer({
@@ -457,9 +552,9 @@ export function EnergyFlowMap() {
         type: 'line',
         source: 'control-areas',
         paint: {
-          'line-color': ['case', ['boolean', ['feature-state', 'hover'], false], '#d5dee6', '#7d8c9a'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.05, 0.45],
-          'line-opacity': 0.42,
+          'line-color': ['get', 'fill'],
+          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.4, 0.9],
+          'line-opacity': 0.78,
         },
       });
       map.addLayer({
@@ -491,8 +586,9 @@ export function EnergyFlowMap() {
         clearHover();
       });
       map.on('click', 'control-fill', (event) => {
+        if (map.getZoom() >= 4.6) return;
         const regionId = String(event.features?.[0]?.properties?.regionId ?? '') as RegionId;
-        if (REGION_META[regionId]) setSelected(regionId);
+        if (REGION_META[regionId]) setSelected({ kind: 'region', id: regionId });
       });
     }
   }, [controlAreas, mapReady]);
@@ -511,8 +607,8 @@ export function EnergyFlowMap() {
           type: 'fill',
           source: 'utilities',
           paint: {
-            'fill-color': ['get', 'fill'],
-            'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.62, 0.5],
+            'fill-color': '#d7e2ea',
+            'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.16, 0.01],
           },
         },
         map.getLayer('control-line') ? 'control-line' : undefined,
@@ -527,9 +623,26 @@ export function EnergyFlowMap() {
           'line-opacity': 0.22,
         },
       });
+      map.on('mousemove', 'utility-fill', (event) => {
+        const feature = event.features?.[0];
+        if (feature?.id === undefined) return;
+        map.getCanvas().style.cursor = 'pointer';
+        if (hoverRef.current) map.setFeatureState(hoverRef.current, { hover: false });
+        hoverRef.current = { source: 'utilities', id: feature.id };
+        map.setFeatureState(hoverRef.current, { hover: true });
+      });
+      map.on('mouseleave', 'utility-fill', () => {
+        map.getCanvas().style.cursor = '';
+        if (hoverRef.current) map.setFeatureState(hoverRef.current, { hover: false });
+        hoverRef.current = null;
+      });
       map.on('click', 'utility-fill', (event) => {
-        const regionId = String(event.features?.[0]?.properties?.regionId ?? '') as RegionId;
-        if (REGION_META[regionId]) setSelected(regionId);
+        if (event.point) {
+          const blockers = map.queryRenderedFeatures(event.point, { layers: ['plant-hit', 'transmission-hit'] });
+          if (blockers.length) return;
+        }
+        const id = String(event.features?.[0]?.properties?.OBJECTID_1 ?? event.features?.[0]?.id ?? '');
+        if (id) setSelected({ kind: 'utility', id });
       });
     }
   }, [mapReady, utilityAreas]);
@@ -537,24 +650,26 @@ export function EnergyFlowMap() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const showUtilities = Boolean(utilityAreas?.features.length) && (layers.price || layers.retail);
+    const utilitiesInteractive = Boolean(utilityAreas?.features.length) && (layers.retail || zoom >= 4.6);
     if (map.getLayer('utility-fill')) {
-      map.setLayoutProperty('utility-fill', 'visibility', showUtilities && layers.price ? 'visible' : 'none');
+      map.setLayoutProperty('utility-fill', 'visibility', utilitiesInteractive ? 'visible' : 'none');
     }
     if (map.getLayer('utility-line')) {
-      map.setLayoutProperty('utility-line', 'visibility', layers.retail ? 'visible' : 'none');
+      map.setLayoutProperty('utility-line', 'visibility', layers.retail || zoom >= 4.6 ? 'visible' : 'none');
+      map.setPaintProperty('utility-line', 'line-opacity', layers.retail || zoom >= 5.1 ? 0.34 : 0.16);
     }
     if (map.getLayer('control-fill')) {
       map.setLayoutProperty('control-fill', 'visibility', layers.control || layers.price ? 'visible' : 'none');
-      map.setPaintProperty('control-fill', 'fill-opacity', showUtilities && layers.price ? 0.08 : layers.price ? 0.42 : 0.08);
+      map.setPaintProperty('control-fill', 'fill-opacity', layers.price ? 0.14 : 0.05);
     }
     if (map.getLayer('control-line')) {
-      map.setLayoutProperty('control-line', 'visibility', layers.control ? 'visible' : 'none');
+      map.setLayoutProperty('control-line', 'visibility', zoom >= 4.8 ? 'visible' : 'none');
+      map.setPaintProperty('control-line', 'line-opacity', zoom >= 5.2 ? 0.55 : 0.28);
     }
     if (map.getLayer('ercot-line')) {
       map.setLayoutProperty('ercot-line', 'visibility', layers.control || layers.price ? 'visible' : 'none');
     }
-  }, [layers.control, layers.price, layers.retail, mapReady, controlAreas, utilityAreas]);
+  }, [layers.control, layers.price, layers.retail, mapReady, controlAreas, utilityAreas, zoom]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -571,14 +686,34 @@ export function EnergyFlowMap() {
     else {
       map.addSource('transmission', { type: 'geojson', data, promoteId: 'OBJECTID' });
       map.addLayer({
+        id: 'transmission-hit',
+        type: 'line',
+        source: 'transmission',
+        paint: {
+          'line-color': '#9aafc0',
+          'line-width': 10,
+          'line-opacity': 0.01,
+        },
+      });
+      map.addLayer({
         id: 'transmission-line',
         type: 'line',
         source: 'transmission',
         paint: {
           'line-color': '#9aafc0',
           'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.45, 500, 1.05, 765, 1.4],
-          'line-opacity': 0.42,
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0.08, 4.6, 0.38, 6.2, 0.72],
         },
+      });
+      map.on('click', 'transmission-hit', (event) => {
+        const id = String(event.features?.[0]?.properties?.OBJECTID ?? event.features?.[0]?.id ?? '');
+        if (id) setSelected({ kind: 'corridor', id });
+      });
+      map.on('mouseenter', 'transmission-line', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'transmission-line', () => {
+        map.getCanvas().style.cursor = '';
       });
     }
   }, [lines, mapReady]);
@@ -587,9 +722,24 @@ export function EnergyFlowMap() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (map.getLayer('transmission-line')) {
-      map.setLayoutProperty('transmission-line', 'visibility', layers.transmission ? 'visible' : 'none');
+      map.setLayoutProperty('transmission-line', 'visibility', layers.transmission || zoom >= 4.35 ? 'visible' : 'none');
     }
-  }, [layers.transmission, lines, mapReady]);
+    if (map.getLayer('transmission-hit')) {
+      map.setLayoutProperty('transmission-hit', 'visibility', layers.transmission || zoom >= 4.35 ? 'visible' : 'none');
+    }
+    const flow = flowRef.current;
+    if (!flow) return;
+    const paths = dcFlows
+      .filter((branch) => branch.coords.length > 1 && Math.abs(branch.mw) >= 25)
+      .sort((a, b) => Math.abs(b.mw) - Math.abs(a.mw))
+      .slice(0, 900)
+      .map((branch) => ({
+        id: 'tx-' + branch.id,
+        coords: branch.mw >= 0 ? branch.coords : [...branch.coords].reverse(),
+        mw: Math.abs(branch.mw),
+      }));
+    flow.setLines(paths);
+  }, [dcFlows, layers.transmission, lines, mapReady, zoom]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -599,17 +749,37 @@ export function EnergyFlowMap() {
     else {
       map.addSource('plants', { type: 'geojson', data: plantFeatures, promoteId: 'id' });
       map.addLayer({
+        id: 'plant-hit',
+        type: 'circle',
+        source: 'plants',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 400, 10, 3000, 16],
+          'circle-opacity': 0.01,
+          'circle-stroke-opacity': 0,
+        },
+      });
+      map.addLayer({
         id: 'plant-core',
         type: 'circle',
         source: 'plants',
         paint: {
           'circle-color': ['get', 'color'],
-          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 400, 3.2, 1200, 5.4, 3000, 8.2, 7000, 11],
+          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 400, 4.2, 1200, 6.4, 3000, 9.2, 7000, 12],
           'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.62, 5.8, 0.94],
           'circle-stroke-width': 0.6,
           'circle-stroke-color': '#e7eef4',
           'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.55, 5.8, 0.9],
         },
+      });
+      map.on('click', 'plant-hit', (event) => {
+        const id = String(event.features?.[0]?.properties?.id ?? '');
+        if (id) setSelected({ kind: 'plant', id });
+      });
+      map.on('mouseenter', 'plant-core', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'plant-core', () => {
+        map.getCanvas().style.cursor = '';
       });
     }
   }, [mapReady, plantFeatures]);
@@ -620,7 +790,40 @@ export function EnergyFlowMap() {
     if (map.getLayer('plant-core')) {
       map.setLayoutProperty('plant-core', 'visibility', layers.plants ? 'visible' : 'none');
     }
+    if (map.getLayer('plant-hit')) {
+      map.setLayoutProperty('plant-hit', 'visibility', layers.plants ? 'visible' : 'none');
+    }
   }, [layers.plants, mapReady, plantFeatures]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const data = {
+      type: 'FeatureCollection' as const,
+      features: METRO_HUBS.map((hub) => ({
+        type: 'Feature' as const,
+        id: hub.id,
+        properties: { id: hub.id, name: hub.name },
+        geometry: { type: 'Point', coordinates: [hub.lon, hub.lat] },
+      })),
+    };
+    const source = map.getSource('metros');
+    if (source) source.setData(data);
+    else {
+      map.addSource('metros', { type: 'geojson', data, promoteId: 'id' });
+      map.addLayer({
+        id: 'metro-glow',
+        type: 'circle',
+        source: 'metros',
+        paint: {
+          'circle-color': '#d7e6f0',
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 3.2, 3.5, 6, 9],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3.4, 0.28, 5.2, 0.55],
+          'circle-blur': 0.6,
+        },
+      });
+    }
+  }, [mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -675,8 +878,8 @@ export function EnergyFlowMap() {
       });
     flowRef.current = flow;
     flow.resize();
-    flow.setScene(payload.seams, centroids);
-    flow.setFocus(selected);
+    flow.setCorridors(buildCorridors(payload.regions, payload.seams));
+    flow.setZoom(map.getZoom());
     flow.setVisible(layers.flows);
     flow.start();
 
@@ -699,6 +902,7 @@ export function EnergyFlowMap() {
         });
       setLabels(next);
       setZoom(map.getZoom());
+      flow.setZoom(map.getZoom());
       flow.resize();
     };
     placeLabels();
@@ -715,9 +919,18 @@ export function EnergyFlowMap() {
       map.off('zoom', onMove);
       map.off('moveend', onMove);
     };
-  }, [centroids, layers.flows, mapReady, payload.regions, payload.seams, selected]);
+  }, [centroids, layers.flows, mapReady, payload.regions, payload.seams]);
 
-  const selectedRegion = regionById(payload, selected);
+  const selectedRegion = selected?.kind === 'region' ? regionById(payload, selected.id) : null;
+  const selectedUtility =
+    selected?.kind === 'utility'
+      ? utilityAreas?.features.find((feature) => String(feature.properties.OBJECTID_1 ?? feature.id) === selected.id)
+      : null;
+  const selectedPlant = selected?.kind === 'plant' ? plants.find((plant) => plant.id === selected.id) : null;
+  const selectedCorridor = selected?.kind === 'corridor' ? dcFlows.find((branch) => branch.id === selected.id) : null;
+  const utilityRegion = selectedUtility
+    ? regionById(payload, String(selectedUtility.properties.regionId ?? ''))
+    : null;
   const neighbors = useMemo(() => {
     if (!selectedRegion) return [];
     return payload.seams
@@ -759,11 +972,11 @@ export function EnergyFlowMap() {
           <button
             key={label.id}
             type="button"
-            className={'energy-pill' + (selected === label.id ? ' is-active' : '')}
+            className={'energy-label' + (selected?.kind === 'region' && selected.id === label.id ? ' is-active' : '')}
             style={{ left: label.x, top: label.y }}
             title={`${label.short} · $${label.price.toFixed(0)}/MWh · ${formatMoney(label.dollars)}/hr · ${label.cadence}`}
             onClick={() => {
-              setSelected(label.id);
+              setSelected({ kind: 'region', id: label.id });
               const point = centroids.get(label.id);
               if (point && window.innerWidth < 860) {
                 mapRef.current?.easeTo({ center: point, duration: 500 });
@@ -771,9 +984,7 @@ export function EnergyFlowMap() {
             }}
           >
             <b>{label.short}</b>
-            <span>
-              ${label.price.toFixed(0)}/MWh · {formatMoney(label.dollars)}/hr
-            </span>
+            <span>${label.price.toFixed(0)}/MWh</span>
           </button>
         ))}
         <header className="energy-hud">
@@ -809,15 +1020,78 @@ export function EnergyFlowMap() {
             </button>
           ))}
         </div>
-        <aside className="energy-legend" aria-label="ISO color families and dollar demand">
-          <span>ISO · light to dark = $/hr</span>
+        <aside className="energy-legend" aria-label="ISO footprints">
+          <span>ISO footprints</span>
           <div className="energy-legend-swatches">
             {MAJOR_REGIONS.map((id) => (
               <i key={id} title={REGION_META[id].short} style={{ background: isoShade(id, 0.72) }} />
             ))}
           </div>
-          {plantsVisible && <small>Plants fade in with zoom</small>}
+          {plantsVisible && <small>Zoomed corridors: estimated DC power flow</small>}
         </aside>
+        {selectedUtility && (
+          <aside className="energy-drawer" aria-live="polite">
+            <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
+              Close
+            </button>
+            <p className="energy-kicker">Retail utility</p>
+            <h2>{String(selectedUtility.properties.NAME ?? 'Utility')}</h2>
+            <p className="energy-stat">
+              {utilityRegion ? utilityRegion.short : 'Unassigned'} · {String(selectedUtility.properties.STATE ?? '')}
+            </p>
+            <dl className="energy-econ">
+              <div>
+                <dt>Customers</dt>
+                <dd>{Math.max(0, Number(selectedUtility.properties.CUSTOMERS ?? 0)).toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Type</dt>
+                <dd>{String(selectedUtility.properties.TYPE ?? 'Utility')}</dd>
+              </div>
+              <div>
+                <dt>ISO LMP</dt>
+                <dd>{utilityRegion ? '$' + utilityRegion.priceMwh.toFixed(1) + '/MWh' : '—'}</dd>
+              </div>
+              <div>
+                <dt>Retail</dt>
+                <dd>{utilityRegion ? utilityRegion.retailCents.toFixed(1) + '¢/kWh' : '—'}</dd>
+              </div>
+            </dl>
+            <p className="energy-stat">
+              Local wholesale follows {utilityRegion ? utilityRegion.name : 'its balancing region'} load-zone pricing.
+              This territory sits inside that ISO footprint.
+            </p>
+            {utilityRegion && (
+              <button
+                type="button"
+                className="energy-region-link"
+                onClick={() => setSelected({ kind: 'region', id: utilityRegion.id })}
+              >
+                Open {utilityRegion.short}
+              </button>
+            )}
+          </aside>
+        )}
+        {selectedCorridor && (
+          <aside className="energy-drawer" aria-live="polite">
+            <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
+              Close
+            </button>
+            <p className="energy-kicker">Estimated via DC Power Flow</p>
+            <h2>{Math.round(Math.abs(selectedCorridor.mw)).toLocaleString()} MW</h2>
+            <p className="energy-stat">{selectedCorridor.voltage} kV corridor</p>
+          </aside>
+        )}
+        {selectedPlant && (
+          <aside className="energy-drawer" aria-live="polite">
+            <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
+              Close
+            </button>
+            <p className="energy-kicker">{selectedPlant.fuel === 'other' ? 'Plant' : fuelLabel[selectedPlant.fuel]}</p>
+            <h2>{selectedPlant.name}</h2>
+            <p className="energy-stat">{Math.round(selectedPlant.mw).toLocaleString()} MW nameplate</p>
+          </aside>
+        )}
         {selectedRegion && spark && (
           <aside className="energy-drawer" aria-live="polite">
             <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">

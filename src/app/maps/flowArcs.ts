@@ -1,5 +1,5 @@
-import { curve, type Coord } from './geo';
-import type { EnergySeam, RegionId } from './energyRegions';
+import type { Coord } from './geo';
+import type { FlowCorridor } from './flowCorridors';
 
 type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
@@ -7,32 +7,30 @@ type Projector = {
 
 type ScreenPoint = { x: number; y: number };
 
-type ArcDraw = {
+type PathDraw = {
   id: string;
-  from: RegionId;
-  to: RegionId;
-  mw: number;
   coords: Coord[];
+  mw: number;
   particles: number[];
 };
 
-function arcWidth(mw: number) {
-  return 1.05 + Math.min(3.6, Math.sqrt(Math.max(mw, 40)) * 0.048);
-}
-
-function particleCount(mw: number) {
-  return Math.max(12, Math.min(36, Math.round(10 + Math.sqrt(Math.max(mw, 40)) * 0.48)));
+function particleCount(mw: number, zoomed: boolean) {
+  const mag = Math.abs(mw);
+  const base = zoomed ? 2 : 8;
+  const cap = zoomed ? 10 : 28;
+  return Math.max(base, Math.min(cap, Math.round(base + Math.sqrt(Math.max(mag, 40)) * (zoomed ? 0.12 : 0.28))));
 }
 
 function particleSpeed(mw: number) {
-  return 0.00011 + Math.min(0.00028, mw / 22_000_000);
+  return 0.00009 + Math.min(0.00036, Math.abs(mw) / 1_400_000);
 }
 
 export class FlowArcs {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
-  private arcs: ArcDraw[] = [];
+  private corridors: PathDraw[] = [];
+  private lines: PathDraw[] = [];
   private screen = new Map<string, { points: ScreenPoint[]; lengths: number[]; total: number }>();
   private frame = 0;
   private running = false;
@@ -41,9 +39,8 @@ export class FlowArcs {
   private width = 0;
   private height = 0;
   private dpr = 1;
-  private time = 0;
   private last = 0;
-  private focus: RegionId | null = null;
+  private zoom = 3.4;
   private dirty = true;
 
   constructor(canvas: HTMLCanvasElement, map: Projector) {
@@ -55,27 +52,18 @@ export class FlowArcs {
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  setScene(seams: EnergySeam[], centroids: Map<RegionId, Coord>) {
-    const previous = new Map(this.arcs.map((arc) => [arc.id, arc.particles]));
-    this.arcs = seams
-      .map((seam) => {
-        const from = centroids.get(seam.from);
-        const to = centroids.get(seam.to);
-        if (!from || !to) return null;
-        const count = particleCount(seam.mw);
-        const kept = previous.get(seam.id);
-        const particles =
-          kept && kept.length === count
-            ? kept
-            : Array.from({ length: count }, (_, index) => (index + 0.15) / count);
-        return { ...seam, coords: curve(from, to, 0.16, 36), particles };
-      })
-      .filter((arc): arc is ArcDraw => Boolean(arc));
+  setCorridors(corridors: FlowCorridor[]) {
+    this.corridors = this.hydrate(corridors, this.corridors, false);
     this.dirty = true;
   }
 
-  setFocus(regionId: RegionId | null) {
-    this.focus = regionId;
+  setLines(lines: { id: string; coords: Coord[]; mw: number }[]) {
+    this.lines = this.hydrate(lines, this.lines, true);
+    this.dirty = true;
+  }
+
+  setZoom(zoom: number) {
+    this.zoom = zoom;
   }
 
   setVisible(visible: boolean) {
@@ -104,7 +92,6 @@ export class FlowArcs {
       if (!this.running) return;
       const dt = this.last ? Math.min(48, now - this.last) : 16;
       this.last = now;
-      this.time = now;
       this.draw(dt);
       this.frame = requestAnimationFrame(tick);
     };
@@ -116,18 +103,36 @@ export class FlowArcs {
     cancelAnimationFrame(this.frame);
   }
 
-  private projectArcs() {
+  private hydrate(
+    next: { id: string; coords: Coord[]; mw: number }[],
+    previous: PathDraw[],
+    zoomed: boolean,
+  ) {
+    const kept = new Map(previous.map((item) => [item.id, item.particles]));
+    return next
+      .filter((item) => item.coords.length > 1)
+      .map((item) => {
+        const count = particleCount(item.mw, zoomed);
+        const prior = kept.get(item.id);
+        return {
+          ...item,
+          particles: prior && prior.length === count ? prior : Array.from({ length: count }, (_, index) => (index + 0.2) / count),
+        };
+      });
+  }
+
+  private projectAll() {
     if (!this.dirty) return;
     this.screen.clear();
-    for (const arc of this.arcs) {
-      const points = arc.coords.map((coord) => this.map.project(coord));
+    for (const path of [...this.corridors, ...this.lines]) {
+      const points = path.coords.map((coord) => this.map.project(coord));
       const lengths = [0];
       let total = 0;
       for (let i = 1; i < points.length; i += 1) {
         total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
         lengths.push(total);
       }
-      this.screen.set(arc.id, { points, lengths, total });
+      this.screen.set(path.id, { points, lengths, total });
     }
     this.dirty = false;
   }
@@ -137,37 +142,32 @@ export class FlowArcs {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     if (!this.visible) return;
-    this.projectArcs();
+    this.projectAll();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    for (const arc of this.arcs) {
-      const path = this.screen.get(arc.id);
-      if (!path || path.total < 10) continue;
-      const focused = !this.focus || this.focus === arc.from || this.focus === arc.to;
-      const width = arcWidth(arc.mw);
-      const alpha = focused ? 0.9 : 0.16;
-      const glow = 0.18 + Math.min(0.28, arc.mw / 14000);
+    const macro = Math.max(0, Math.min(1, (5.15 - this.zoom) / 1.15));
+    const micro = Math.max(0, Math.min(1, (this.zoom - 4.05) / 1.05));
+    if (macro > 0.02) this.drawField(this.corridors, dt, macro, false);
+    if (micro > 0.02) this.drawField(this.lines, dt, micro, true);
+  }
 
-      ctx.strokeStyle = `rgba(176, 198, 214, ${glow * alpha})`;
-      ctx.lineWidth = width + 3.4;
-      this.stroke(path.points);
-
-      ctx.strokeStyle = `rgba(214, 226, 234, ${0.42 * alpha})`;
-      ctx.lineWidth = width;
-      this.stroke(path.points);
+  private drawField(paths: PathDraw[], dt: number, alpha: number, zoomed: boolean) {
+    const ctx = this.ctx;
+    for (const path of paths) {
+      const screen = this.screen.get(path.id);
+      if (!screen || screen.total < 8) continue;
+      ctx.strokeStyle = `rgba(168, 196, 214, ${(zoomed ? 0.08 : 0.03) * alpha})`;
+      ctx.lineWidth = zoomed ? 0.7 : 0.4;
+      this.stroke(screen.points);
 
       if (!this.reduceMotion && dt > 0) {
-        const step = particleSpeed(arc.mw) * dt;
-        for (let i = 0; i < arc.particles.length; i += 1) {
-          arc.particles[i] = (arc.particles[i] + step) % 1;
-        }
+        const step = particleSpeed(path.mw) * dt;
+        for (let i = 0; i < path.particles.length; i += 1) path.particles[i] = (path.particles[i] + step) % 1;
       }
 
-      const trail = Math.min(0.18, 42 / path.total);
-      for (const t of arc.particles) {
-        this.drawParticle(path, t, trail, width, alpha);
-      }
+      const trail = Math.min(0.08, (zoomed ? 14 : 16) / screen.total);
+      for (const t of path.particles) this.drawParticle(screen, t, trail, alpha, zoomed);
     }
   }
 
@@ -183,21 +183,21 @@ export class FlowArcs {
     path: { points: ScreenPoint[]; lengths: number[]; total: number },
     t: number,
     trail: number,
-    width: number,
     alpha: number,
+    zoomed: boolean,
   ) {
     const ctx = this.ctx;
     const head = this.pointAt(path, t);
     const tail = this.pointAt(path, Math.max(0, t - trail));
-    ctx.strokeStyle = `rgba(236, 244, 248, ${0.22 * alpha})`;
-    ctx.lineWidth = Math.max(1.4, width * 0.9);
+    ctx.strokeStyle = `rgba(214, 232, 242, ${0.42 * alpha})`;
+    ctx.lineWidth = zoomed ? 1.05 : 0.7;
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
     ctx.lineTo(head.x, head.y);
     ctx.stroke();
-    ctx.fillStyle = `rgba(244, 248, 250, ${0.92 * alpha})`;
+    ctx.fillStyle = `rgba(236, 246, 250, ${0.9 * alpha})`;
     ctx.beginPath();
-    ctx.arc(head.x, head.y, Math.max(1.15, width * 0.38), 0, Math.PI * 2);
+    ctx.arc(head.x, head.y, zoomed ? 1.15 : 0.85, 0, Math.PI * 2);
     ctx.fill();
   }
 

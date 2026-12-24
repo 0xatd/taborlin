@@ -52,11 +52,44 @@ export function geometryCentroid(geometry: Geometry): Coord | null {
   return [lon / (3 * area), lat / (3 * area)];
 }
 
+function polygonsOf(geometry: Geometry): Coord[][][] {
+  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates)) {
+    return [
+      (geometry.coordinates as number[][][]).map((ring) =>
+        ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord),
+      ),
+    ];
+  }
+  if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
+    return (geometry.coordinates as number[][][][]).map((polygon) =>
+      polygon.map((ring) => ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)),
+    );
+  }
+  return [];
+}
+
+function ringArea(ring: Coord[]) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return Math.abs(area) / 2;
+}
+
 export function containsPoint(geometry: Geometry, lon: number, lat: number) {
-  const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
-  if (!rings.length) return false;
-  const outer = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0]);
-  return pointInRing(lon, lat, outer);
+  return polygonsOf(geometry).some((polygon) => {
+    const [outer, ...holes] = polygon.filter((ring) => ring.length > 3);
+    if (!outer || !pointInRing(lon, lat, outer)) return false;
+    return !holes.some((hole) => pointInRing(lon, lat, hole));
+  });
+}
+
+export function containingArea(geometry: Geometry, lon: number, lat: number) {
+  const hits = polygonsOf(geometry)
+    .map((polygon) => polygon.filter((ring) => ring.length > 3)[0])
+    .filter((outer): outer is Coord[] => Boolean(outer) && pointInRing(lon, lat, outer));
+  if (!hits.length) return null;
+  return Math.min(...hits.map(ringArea));
 }
 
 export function interiorPoints(geometry: Geometry, count: number): Coord[] {

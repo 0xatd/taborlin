@@ -663,9 +663,12 @@
   font-variant-numeric: tabular-nums;
 }
 .energy-canvas,
+.energy-canvas.maplibregl-map,
 .energy-flow {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .energy-canvas {
   background: #0b1016;
@@ -744,7 +747,8 @@
 }
 .energy-layers button,
 .energy-close,
-.energy-pill {
+.energy-label,
+.energy-region-link {
   border: 0;
   background: transparent;
   color: #c5d0da;
@@ -788,30 +792,38 @@
   color: #9aabba;
   font-size: 10px;
 }
-.energy-pill {
+.energy-label {
   position: absolute;
   z-index: 2;
   transform: translate(-50%, -50%);
   display: grid;
   gap: 0;
-  padding: 3px 7px 4px;
-  border-radius: 8px;
-  background: rgba(11, 16, 22, 0.84);
+  padding: 0;
+  background: transparent;
   color: #e7eef4;
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
+  text-shadow: 0 1px 8px #070b10, 0 0 10px #070b10;
 }
-.energy-pill b {
-  font-size: 10px;
-  letter-spacing: 0.04em;
+.energy-label b {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
 }
-.energy-pill span {
+.energy-label span {
   font-size: 10px;
   font-variant-numeric: tabular-nums;
+  color: #c5d2dc;
 }
-.energy-pill.is-active {
-  background: #e7eef4;
-  color: #10161d;
+.energy-label.is-active b,
+.energy-label.is-active span {
+  color: #f4f8fb;
+}
+.energy-region-link {
+  margin-top: 12px;
+  padding: 0;
+  color: #d5dee6;
+  font-size: 12px;
 }
 .energy-spark-wrap {
   margin: 0 0 12px;
@@ -1010,7 +1022,10 @@
     width: auto;
     max-height: 36vh;
   }
-  .energy-pill span {
+  .energy-label b {
+    font-size: 9px;
+  }
+  .energy-label span {
     display: none;
   }
 }

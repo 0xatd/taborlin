@@ -74,14 +74,19 @@ export const fuelLabel: Record<FuelKey, string> = {
 };
 
 export const fuelColor: Record<FuelKey, string> = {
-  gas: '#c4a574',
-  nuclear: '#8ea0b5',
-  wind: '#6aa8a0',
-  solar: '#d2c07a',
-  hydro: '#6d93b0',
-  coal: '#8a8178',
-  storage: '#9a8bb0',
+  gas: '#f0b45a',
+  nuclear: '#9ec4ea',
+  wind: '#4fd2c0',
+  solar: '#f3d56a',
+  hydro: '#6cbcf0',
+  coal: '#d2c4b0',
+  storage: '#c4a8e0',
 };
+
+export function isoWash(regionId: RegionId) {
+  const [r, g, b] = REGION_META[regionId].family;
+  return `rgb(${r} ${g} ${b})`;
+}
 
 export const MAJOR_REGIONS: RegionId[] = [
   'ercot',
