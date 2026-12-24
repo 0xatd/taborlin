@@ -141,27 +141,14 @@ export function nearestPoints(target: Coord, lines: Coord[][], count: number) {
   return best.sort((a, b) => a.dist - b.dist).slice(0, count);
 }
 
-function outerRings(geometry: Geometry): Coord[][] {
-  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates)) {
-    const ring = (geometry.coordinates as number[][][])[0] ?? [];
-    return [ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)];
-  }
-  if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
-    return (geometry.coordinates as number[][][][]).map((polygon) =>
-      (polygon[0] ?? []).filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord),
-    );
-  }
-  return [];
-}
-
 export type PoolOutlineInput = {
   regionId: string;
   geometry: Geometry;
   rank: number;
 };
 
-function fillRing(
-  ring: Coord[],
+function fillPolygon(
+  rings: Coord[][],
   minLon: number,
   minLat: number,
   cell: number,
@@ -169,14 +156,18 @@ function fillRing(
   rows: number,
   write: (index: number) => void,
 ) {
+  const usable = rings.filter((ring) => ring.length > 3);
+  if (!usable.length) return;
   for (let row = 0; row < rows; row += 1) {
     const lat = minLat + (row + 0.5) * cell;
     const hits: number[] = [];
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-      const [xi, yi] = ring[i];
-      const [xj, yj] = ring[j];
-      if (yi > lat === yj > lat) continue;
-      hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
+    for (const ring of usable) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if (yi > lat === yj > lat) continue;
+        hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
+      }
     }
     hits.sort((a, b) => a - b);
     for (let h = 0; h + 1 < hits.length; h += 2) {
@@ -233,9 +224,11 @@ export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.04): M
   const prepared = items
     .map((item) => ({
       ...item,
-      rings: outerRings(item.geometry).filter((ring) => ring.length > 3),
+      polygons: polygonsOf(item.geometry)
+        .map((polygon) => polygon.filter((ring) => ring.length > 3))
+        .filter((polygon) => polygon.length),
     }))
-    .filter((item) => item.rings.length);
+    .filter((item) => item.polygons.length);
   const outlines = new Map<string, Coord[][]>();
   if (!prepared.length) return outlines;
 
@@ -244,12 +237,14 @@ export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.04): M
   let maxLon = -Infinity;
   let maxLat = -Infinity;
   for (const item of prepared) {
-    for (const ring of item.rings) {
-      for (const [lon, lat] of ring) {
-        minLon = Math.min(minLon, lon);
-        minLat = Math.min(minLat, lat);
-        maxLon = Math.max(maxLon, lon);
-        maxLat = Math.max(maxLat, lat);
+    for (const polygon of item.polygons) {
+      for (const ring of polygon) {
+        for (const [lon, lat] of ring) {
+          minLon = Math.min(minLon, lon);
+          minLat = Math.min(minLat, lat);
+          maxLon = Math.max(maxLon, lon);
+          maxLat = Math.max(maxLat, lat);
+        }
       }
     }
   }
@@ -276,8 +271,8 @@ export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.04): M
   for (const item of prepared) {
     const id = indexOf(item.regionId);
     const itemRank = Math.max(1, Math.min(255, Math.round(item.rank)));
-    for (const ring of item.rings) {
-      fillRing(ring, minLon, minLat, cell, cols, rows, (index) => {
+    for (const polygon of item.polygons) {
+      fillPolygon(polygon, minLon, minLat, cell, cols, rows, (index) => {
         if (itemRank > rank[index] || (itemRank === rank[index] && owner[index] === 0)) {
           owner[index] = id;
           rank[index] = itemRank;
