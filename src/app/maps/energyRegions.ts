@@ -88,6 +88,11 @@ export function isoWash(regionId: RegionId) {
   return `rgb(${r} ${g} ${b})`;
 }
 
+export function isoSeam(regionId: RegionId) {
+  const [r, g, b] = REGION_META[regionId].family;
+  return `rgb(${Math.round(r * 0.72 + 18)} ${Math.round(g * 0.72 + 18)} ${Math.round(b * 0.72 + 18)})`;
+}
+
 export const MAJOR_REGIONS: RegionId[] = [
   'ercot',
   'pjm',

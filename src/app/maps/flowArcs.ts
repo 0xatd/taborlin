@@ -1,5 +1,4 @@
 import type { Coord } from './geo';
-import type { FlowCorridor } from './flowCorridors';
 
 type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
@@ -29,7 +28,6 @@ export class FlowArcs {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
-  private corridors: PathDraw[] = [];
   private lines: PathDraw[] = [];
   private screen = new Map<string, { points: ScreenPoint[]; lengths: number[]; total: number }>();
   private frame = 0;
@@ -50,11 +48,6 @@ export class FlowArcs {
     this.ctx = ctx;
     this.map = map;
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  setCorridors(corridors: FlowCorridor[]) {
-    this.corridors = this.hydrate(corridors, this.corridors, false);
-    this.dirty = true;
   }
 
   setLines(lines: { id: string; coords: Coord[]; mw: number }[]) {
@@ -124,7 +117,7 @@ export class FlowArcs {
   private projectAll() {
     if (!this.dirty) return;
     this.screen.clear();
-    for (const path of [...this.corridors, ...this.lines]) {
+    for (const path of this.lines) {
       const points = path.coords.map((coord) => this.map.project(coord));
       const lengths = [0];
       let total = 0;
@@ -146,10 +139,7 @@ export class FlowArcs {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const macro = Math.max(0, Math.min(1, (5.15 - this.zoom) / 1.15));
-    const micro = Math.max(0, Math.min(1, (this.zoom - 4.05) / 1.05));
-    if (macro > 0.02) this.drawField(this.corridors, dt, macro, false);
-    if (micro > 0.02) this.drawField(this.lines, dt, micro, true);
+    this.drawField(this.lines, dt, 1, this.zoom >= 4.8);
   }
 
   private drawField(paths: PathDraw[], dt: number, alpha: number, zoomed: boolean) {

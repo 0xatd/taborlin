@@ -105,7 +105,8 @@ test('the directory opens the wind map and the grid map', async (t) => {
   assert.match(await page.locator('.energy-badge').innerText(), /Live EIA|Live ISO|Baseline Snapshot/);
   await page.getByRole('button', { name: 'Control Areas', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Retail Territories', exact: true }).waitFor();
-  await page.getByRole('button', { name: '230kV+', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Grid Lines', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Grid Lines', exact: true }).getAttribute('aria-pressed'), 'true');
   await page.getByRole('button', { name: 'Flow Arcs', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Price Heat', exact: true }).waitFor();
   await page.getByRole('button', { name: 'Major Plants', exact: true }).waitFor();

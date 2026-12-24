@@ -690,12 +690,13 @@
 .energy-hud {
   position: absolute;
   z-index: 3;
-  top: 14px;
+  top: 48px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: stretch;
   gap: 18px;
+  max-width: calc(100% - 32px);
   padding: 10px 14px;
   border-radius: 12px;
 }
@@ -736,8 +737,8 @@
 .energy-layers {
   position: absolute;
   z-index: 3;
-  left: 14px;
-  top: 84px;
+  left: 16px;
+  top: 112px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -1002,7 +1003,7 @@
     overflow-x: auto;
   }
   .energy-hud {
-    top: 42px;
+    top: 46px;
     width: calc(100% - 28px);
     justify-content: space-between;
     gap: 8px;
@@ -1012,7 +1013,8 @@
     font-size: 14px;
   }
   .energy-layers {
-    top: 112px;
+    top: 118px;
+    left: 14px;
   }
   .energy-drawer {
     top: auto;

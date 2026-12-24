@@ -189,7 +189,7 @@ export function solveDcPowerFlow(input: {
 
   const branches: { id: string; a: number; b: number; coords: Coord[]; voltage: number; bsus: number }[] = [];
   for (const line of input.lines) {
-    if (line.coords.length < 2 || line.voltage < 230) continue;
+    if (line.coords.length < 2 || line.voltage < 69) continue;
     const start = line.coords[0];
     const end = line.coords[line.coords.length - 1];
     const a = ensureBus(start[0], start[1]);

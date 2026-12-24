@@ -14,6 +14,7 @@ import {
   fuelLabel,
   fuelTotal,
   isoShade,
+  isoSeam,
   isoWash,
   priceStats,
   regionForControlArea,
@@ -25,8 +26,8 @@ import {
   type RegionId,
 } from './energyRegions';
 import { FlowArcs } from './flowArcs';
-import { buildCorridors, METRO_HUBS } from './flowCorridors';
-import { containingArea, geometryCentroid, type Coord } from './geo';
+import { METRO_HUBS } from './flowCorridors';
+import { containingArea, dissolveOutlines, geometryCentroid, type Coord } from './geo';
 import { solveDcPowerFlow, type DcBranchFlow } from './dcpf';
 
 type Geometry = {
@@ -58,6 +59,7 @@ type MapApi = {
   remove: () => void;
   resize: () => void;
   getZoom: () => number;
+  getBounds: () => { getWest: () => number; getSouth: () => number; getEast: () => number; getNorth: () => number };
   project: (lngLat: [number, number]) => { x: number; y: number };
   fitBounds: (
     bounds: [[number, number], [number, number]],
@@ -90,7 +92,7 @@ type LayerKey = 'control' | 'retail' | 'transmission' | 'flows' | 'price' | 'pla
 const LAYER_LABELS: { id: LayerKey; label: string; soon?: boolean }[] = [
   { id: 'control', label: 'Control Areas' },
   { id: 'retail', label: 'Retail Territories' },
-  { id: 'transmission', label: '230kV+' },
+  { id: 'transmission', label: 'Grid Lines' },
   { id: 'flows', label: 'Flow Arcs' },
   { id: 'price', label: 'Price Heat' },
   { id: 'plants', label: 'Major Plants' },
@@ -121,13 +123,8 @@ function plantFuel(fuel: string): FuelKey | 'other' {
   return PLANT_FUELS.has(fuel) ? (fuel as FuelKey) : 'other';
 }
 
-function solveMapFlows(
-  lines: FeatureCollection,
-  plants: PlantPoint[],
-  utilityAreas: FeatureCollection,
-  payload: EnergyFlowPayload,
-) {
-  const lineInputs = lines.features.flatMap((feature, index) => {
+function lineInputsOf(collection: FeatureCollection) {
+  return collection.features.flatMap((feature, index) => {
     const geometry = feature.geometry;
     const coords =
       geometry.type === 'LineString' && Array.isArray(geometry.coordinates)
@@ -142,6 +139,16 @@ function solveMapFlows(
       },
     ];
   });
+}
+
+function solveMapFlows(
+  lines: FeatureCollection,
+  plants: PlantPoint[],
+  utilityAreas: FeatureCollection,
+  payload: EnergyFlowPayload,
+  feeders?: FeatureCollection | null,
+) {
+  const lineInputs = [...lineInputsOf(lines), ...(feeders ? lineInputsOf(feeders) : [])];
   const loads = utilityAreas.features
     .map((feature) => {
       const point = geometryCentroid(feature.geometry);
@@ -215,6 +222,7 @@ export function EnergyFlowMap() {
   const [areas, setAreas] = useState<FeatureCollection | null>(null);
   const [utilities, setUtilities] = useState<FeatureCollection | null>(null);
   const [lines, setLines] = useState<FeatureCollection | null>(null);
+  const [feeders, setFeeders] = useState<FeatureCollection | null>(null);
   const [alerts, setAlerts] = useState<FeatureCollection | null>(null);
   const [plants, setPlants] = useState<PlantPoint[]>([]);
   const [dcFlows, setDcFlows] = useState<DcBranchFlow[]>([]);
@@ -234,7 +242,7 @@ export function EnergyFlowMap() {
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     control: true,
     retail: false,
-    transmission: false,
+    transmission: true,
     flows: true,
     price: true,
     plants: true,
@@ -360,7 +368,7 @@ export function EnergyFlowMap() {
             {
               padding: compact
                 ? { top: 132, right: 8, bottom: 40, left: 8 }
-                : { top: 92, right: 28, bottom: 36, left: 28 },
+                : { top: 128, right: 28, bottom: 36, left: 28 },
               duration: 0,
               maxZoom: compact ? 3.15 : 4.15,
             },
@@ -507,10 +515,31 @@ export function EnergyFlowMap() {
   useEffect(() => {
     if (!lines?.features.length || !plants.length || !utilityAreas) return;
     const timer = window.setTimeout(() => {
-      setDcFlows(solveMapFlows(lines, plants, utilityAreas, payload));
+      setDcFlows(solveMapFlows(lines, plants, utilityAreas, payload, feeders));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [lines, plants, utilityAreas, payload]);
+  }, [feeders, lines, plants, utilityAreas, payload]);
+
+  const isoOutlines = useMemo(() => {
+    if (!controlAreas) return null;
+    const grouped = new Map<RegionId, Geometry[]>();
+    for (const feature of controlAreas.features) {
+      const regionId = String(feature.properties.regionId ?? '') as RegionId;
+      if (!REGION_META[regionId]) continue;
+      const list = grouped.get(regionId) ?? [];
+      list.push(feature.geometry);
+      grouped.set(regionId, list);
+    }
+    return {
+      type: 'FeatureCollection' as const,
+      features: [...grouped.entries()].map(([regionId, geometries]) => ({
+        type: 'Feature' as const,
+        id: regionId,
+        properties: { regionId, color: isoSeam(regionId) },
+        geometry: { type: 'MultiLineString', coordinates: dissolveOutlines(geometries) },
+      })),
+    };
+  }, [controlAreas]);
 
   const plantFeatures = useMemo(() => {
     return {
@@ -553,19 +582,8 @@ export function EnergyFlowMap() {
         source: 'control-areas',
         paint: {
           'line-color': ['get', 'fill'],
-          'line-width': ['case', ['boolean', ['feature-state', 'hover'], false], 1.4, 0.9],
-          'line-opacity': 0.78,
-        },
-      });
-      map.addLayer({
-        id: 'ercot-line',
-        type: 'line',
-        source: 'control-areas',
-        filter: ['==', ['get', 'isolated'], 1],
-        paint: {
-          'line-color': '#d7e2ea',
-          'line-width': 1.35,
-          'line-opacity': 0.78,
+          'line-width': 0.6,
+          'line-opacity': 0.28,
         },
       });
       const clearHover = () => {
@@ -592,6 +610,36 @@ export function EnergyFlowMap() {
       });
     }
   }, [controlAreas, mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !isoOutlines) return;
+    const source = map.getSource('iso-outlines');
+    if (source) source.setData(isoOutlines);
+    else {
+      map.addSource('iso-outlines', { type: 'geojson', data: isoOutlines, promoteId: 'regionId' });
+      map.addLayer({
+        id: 'iso-outline-casing',
+        type: 'line',
+        source: 'iso-outlines',
+        paint: {
+          'line-color': '#05080c',
+          'line-width': 3.1,
+          'line-opacity': 0.92,
+        },
+      });
+      map.addLayer({
+        id: 'iso-outline',
+        type: 'line',
+        source: 'iso-outlines',
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': 1.45,
+          'line-opacity': 0.95,
+        },
+      });
+    }
+  }, [isoOutlines, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -656,7 +704,7 @@ export function EnergyFlowMap() {
     }
     if (map.getLayer('utility-line')) {
       map.setLayoutProperty('utility-line', 'visibility', layers.retail || zoom >= 4.6 ? 'visible' : 'none');
-      map.setPaintProperty('utility-line', 'line-opacity', layers.retail || zoom >= 5.1 ? 0.34 : 0.16);
+      map.setPaintProperty('utility-line', 'line-opacity', layers.retail ? 0.28 : 0.08);
     }
     if (map.getLayer('control-fill')) {
       map.setLayoutProperty('control-fill', 'visibility', layers.control || layers.price ? 'visible' : 'none');
@@ -666,8 +714,11 @@ export function EnergyFlowMap() {
       map.setLayoutProperty('control-line', 'visibility', zoom >= 4.8 ? 'visible' : 'none');
       map.setPaintProperty('control-line', 'line-opacity', zoom >= 5.2 ? 0.55 : 0.28);
     }
-    if (map.getLayer('ercot-line')) {
-      map.setLayoutProperty('ercot-line', 'visibility', layers.control || layers.price ? 'visible' : 'none');
+    if (map.getLayer('iso-outline')) {
+      map.setLayoutProperty('iso-outline', 'visibility', layers.control || layers.price ? 'visible' : 'none');
+    }
+    if (map.getLayer('iso-outline-casing')) {
+      map.setLayoutProperty('iso-outline-casing', 'visibility', layers.control || layers.price ? 'visible' : 'none');
     }
   }, [layers.control, layers.price, layers.retail, mapReady, controlAreas, utilityAreas, zoom]);
 
@@ -696,13 +747,24 @@ export function EnergyFlowMap() {
         },
       });
       map.addLayer({
+        id: 'transmission-glow',
+        type: 'line',
+        source: 'transmission',
+        paint: {
+          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#6f8ea3', 345, '#c5d7e4', 500, '#f2f7fa', 765, '#ffffff'],
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 1.6, 345, 2.6, 500, 3.8, 765, 4.8],
+          'line-opacity': 0.22,
+          'line-blur': 1.4,
+        },
+      });
+      map.addLayer({
         id: 'transmission-line',
         type: 'line',
         source: 'transmission',
         paint: {
-          'line-color': '#9aafc0',
-          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.45, 500, 1.05, 765, 1.4],
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.6, 0.08, 4.6, 0.38, 6.2, 0.72],
+          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#8eabbe', 345, '#d5e3ec', 500, '#f4f8fb', 765, '#ffffff'],
+          'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.55, 345, 1.05, 500, 1.55, 765, 2.05],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.2, 0.72, 5.4, 0.9],
         },
       });
       map.on('click', 'transmission-hit', (event) => {
@@ -722,17 +784,23 @@ export function EnergyFlowMap() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (map.getLayer('transmission-line')) {
-      map.setLayoutProperty('transmission-line', 'visibility', layers.transmission || zoom >= 4.35 ? 'visible' : 'none');
+      map.setLayoutProperty('transmission-line', 'visibility', layers.transmission ? 'visible' : 'none');
+    }
+    if (map.getLayer('transmission-glow')) {
+      map.setLayoutProperty('transmission-glow', 'visibility', layers.transmission ? 'visible' : 'none');
     }
     if (map.getLayer('transmission-hit')) {
-      map.setLayoutProperty('transmission-hit', 'visibility', layers.transmission || zoom >= 4.35 ? 'visible' : 'none');
+      map.setLayoutProperty('transmission-hit', 'visibility', layers.transmission ? 'visible' : 'none');
+    }
+    if (map.getLayer('feeder-line')) {
+      map.setLayoutProperty('feeder-line', 'visibility', layers.transmission && zoom >= 5.15 ? 'visible' : 'none');
     }
     const flow = flowRef.current;
     if (!flow) return;
     const paths = dcFlows
-      .filter((branch) => branch.coords.length > 1 && Math.abs(branch.mw) >= 25)
+      .filter((branch) => branch.coords.length > 1 && Math.abs(branch.mw) >= 12 && (zoom >= 5.15 || branch.voltage >= 230))
       .sort((a, b) => Math.abs(b.mw) - Math.abs(a.mw))
-      .slice(0, 900)
+      .slice(0, zoom >= 5.15 ? 1100 : 800)
       .map((branch) => ({
         id: 'tx-' + branch.id,
         coords: branch.mw >= 0 ? branch.coords : [...branch.coords].reverse(),
@@ -740,6 +808,62 @@ export function EnergyFlowMap() {
       }));
     flow.setLines(paths);
   }, [dcFlows, layers.transmission, lines, mapReady, zoom]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const loadFeeders = () => {
+      if (map.getZoom() < 5.15) return;
+      const bounds = map.getBounds();
+      const params = new URLSearchParams({
+        west: String(bounds.getWest()),
+        south: String(bounds.getSouth()),
+        east: String(bounds.getEast()),
+        north: String(bounds.getNorth()),
+      });
+      fetch('/api/grid/subtransmission?' + params.toString())
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Feeders unavailable');
+          const data = (await response.json()) as FeatureCollection;
+          setFeeders(data);
+        })
+        .catch(() => setFeeders(emptyCollection()));
+    };
+    loadFeeders();
+    map.on('moveend', loadFeeders);
+    return () => map.off('moveend', loadFeeders);
+  }, [mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !feeders) return;
+    const data = {
+      type: 'FeatureCollection' as const,
+      features: feeders.features.map((feature, index) => ({
+        ...feature,
+        id: feature.properties.OBJECTID ?? feature.id ?? index,
+      })),
+    };
+    const source = map.getSource('feeders');
+    if (source) source.setData(data);
+    else {
+      map.addSource('feeders', { type: 'geojson', data, promoteId: 'OBJECTID' });
+      map.addLayer({
+        id: 'feeder-line',
+        type: 'line',
+        source: 'feeders',
+        paint: {
+          'line-color': '#7f97a8',
+          'line-width': 0.55,
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 5.15, 0, 5.8, 0.55, 7, 0.78],
+        },
+      });
+      map.on('click', 'feeder-line', (event) => {
+        const id = String(event.features?.[0]?.properties?.OBJECTID ?? event.features?.[0]?.id ?? '');
+        if (id) setSelected({ kind: 'corridor', id });
+      });
+    }
+  }, [feeders, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -878,7 +1002,6 @@ export function EnergyFlowMap() {
       });
     flowRef.current = flow;
     flow.resize();
-    flow.setCorridors(buildCorridors(payload.regions, payload.seams));
     flow.setZoom(map.getZoom());
     flow.setVisible(layers.flows);
     flow.start();
