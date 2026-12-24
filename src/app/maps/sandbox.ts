@@ -1,4 +1,4 @@
-import { powerPlants, type Fuel, type PowerPlant } from './plants';
+import { fallbackPlants, type Fuel, type PowerPlant } from './plants';
 
 export type Scenario = 'live' | 'northeast' | 'texas';
 export type StoryHour = number;
@@ -109,7 +109,7 @@ function fuelFactor(fuel: Fuel, isoId: string, scenario: Scenario, intensity: nu
   if (fuel === 'gas') return 1 + local * intensity * 0.26;
   if (fuel === 'solar') return 1 + local * intensity * 0.1;
   if (fuel === 'wind') return 1 - local * intensity * 0.14;
-  if (fuel === 'nuclear') return 1 + local * intensity * 0.02;
+  if (fuel === 'nuclear' || fuel === 'coal') return 1 + local * intensity * 0.02;
   return 1;
 }
 
@@ -120,7 +120,7 @@ export function summarizePlant(plant: PowerPlant, scenario: Scenario, hour: Stor
 }
 
 export function plantReadings(scenario: Scenario, hour: StoryHour) {
-  return powerPlants.map((plant) => summarizePlant(plant, scenario, hour));
+  return fallbackPlants.map((plant) => summarizePlant(plant, scenario, hour));
 }
 
 export function dollarsPerSecForIso(isoId: string, flows: IsoFlow[]) {

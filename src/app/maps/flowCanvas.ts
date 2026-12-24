@@ -1,16 +1,32 @@
-import { curve } from './geo';
-import {
-  edgeCoords,
-  outwardEdges,
-  peelTarget,
-  type DemandSink,
-  type FlowGraph,
-  type GraphHub,
-} from './gridGraph';
-
-export type FlowHub = GraphHub & {
+export type FlowHub = {
+  id: string;
+  lon: number;
+  lat: number;
+  mw: number;
   color: [number, number, number];
   rate: number;
+};
+
+export type FlowJourneyDraw = {
+  plantId: string;
+  utilityId: string;
+  path: [number, number][];
+  mw: number;
+  color: [number, number, number];
+  edgeIds: string[];
+};
+
+export type FlowBeam = {
+  id: string;
+  coords: [number, number][];
+  mw: number;
+  color: [number, number, number];
+};
+
+export type FlowSpur = {
+  id: string;
+  utilityId: string;
+  coords: [number, number][];
 };
 
 export function hubRadius(mw: number) {
@@ -26,30 +42,17 @@ type ScreenPath = {
   total: number;
 };
 
-type Particle = {
-  hub: number;
-  stage: 'feeder' | 'edge' | 'sink';
-  edge: number;
-  from: number;
-  sink: DemandSink | null;
-  path: [number, number][];
-  t: number;
-  hops: number;
-  color: [number, number, number];
-};
-
-type Flash = {
-  lon: number;
-  lat: number;
-  age: number;
-};
+type Focus = {
+  plantIds: Set<string>;
+  utilityIds: Set<string>;
+  edgeIds: Set<string>;
+} | null;
 
 type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
 };
 
-const CYAN: [number, number, number] = [126, 240, 255];
-const WARM: [number, number, number] = [255, 164, 92];
+const STRESS: [number, number, number] = [255, 138, 92];
 
 function mix(a: [number, number, number], b: [number, number, number], t: number) {
   return [
@@ -94,21 +97,23 @@ function screenPath(coords: [number, number][], project: Projector['project']): 
   return { points, lengths, total };
 }
 
-function emitCount(mw: number) {
-  return Math.round(28 + Math.sqrt(Math.max(mw, 200)) * 0.9);
+function beamWidth(mw: number) {
+  return 1.1 + Math.min(4.8, Math.sqrt(Math.max(mw, 4)) * 0.16);
 }
 
 export class FlowCanvas {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
-  private graph: FlowGraph | null = null;
   private hubs: FlowHub[] = [];
-  private hubScreen: { x: number; y: number; radius: number }[] = [];
-  private particles: Particle[] = [];
-  private flashes: Flash[] = [];
-  private screenCache = new Map<string, ScreenPath>();
-  private edgeFlow = new Map<string, { congestion: number; speed: number }>();
+  private journeys: FlowJourneyDraw[] = [];
+  private beams: FlowBeam[] = [];
+  private spurs: FlowSpur[] = [];
+  private journeyCache = new Map<number, ScreenPath>();
+  private beamCache = new Map<number, ScreenPath>();
+  private spurCache = new Map<number, ScreenPath>();
+  private edgeCongestion = new Map<string, number>();
+  private focus: Focus = null;
   private frame = 0;
   private running = false;
   private interacting = false;
@@ -128,23 +133,18 @@ export class FlowCanvas {
     this.reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  setScene(graph: FlowGraph, hubs: FlowHub[]) {
-    this.graph = graph;
+  setScene(hubs: FlowHub[], journeys: FlowJourneyDraw[], beams: FlowBeam[] = [], spurs: FlowSpur[] = []) {
     this.hubs = hubs;
-    this.screenCache.clear();
-    this.reproject();
-    this.seed();
+    this.journeys = journeys;
+    this.beams = beams;
+    this.spurs = spurs;
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
   }
 
-  setFlow(values: Map<string, { congestion: number; speed: number }>) {
-    this.edgeFlow = values;
-  }
-
-  setHubRates(values: Map<string, number>) {
-    for (const hub of this.hubs) {
-      const next = values.get(hub.id);
-      if (next !== undefined) hub.rate = next;
-    }
+  setCongestion(values: Map<string, number>) {
+    this.edgeCongestion = values;
   }
 
   setHubOutput(values: Map<string, number>) {
@@ -152,7 +152,10 @@ export class FlowCanvas {
       const next = values.get(hub.id);
       if (next !== undefined) hub.mw = next;
     }
-    this.reproject();
+  }
+
+  setFocus(focus: Focus) {
+    this.focus = focus;
   }
 
   setVisible(generationOn: boolean) {
@@ -170,18 +173,16 @@ export class FlowCanvas {
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.screenCache.clear();
-    this.reproject();
-    this.seed();
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
     this.draw(false);
   }
 
   reproject() {
-    this.screenCache.clear();
-    this.hubScreen = this.hubs.map((hub) => {
-      const point = this.map.project([hub.lon, hub.lat]);
-      return { x: point.x, y: point.y, radius: hubRadius(hub.mw) };
-    });
+    this.journeyCache.clear();
+    this.beamCache.clear();
+    this.spurCache.clear();
   }
 
   clear() {
@@ -191,7 +192,6 @@ export class FlowCanvas {
 
   setInteracting(interacting: boolean) {
     this.interacting = interacting;
-    if (interacting) this.flashes = [];
     this.reproject();
     this.draw(false);
   }
@@ -218,257 +218,125 @@ export class FlowCanvas {
     cancelAnimationFrame(this.frame);
   }
 
-  private seed() {
-    const particles: Particle[] = [];
-    this.hubs.forEach((hub, hubIndex) => {
-      const count = emitCount(hub.mw);
-      for (let i = 0; i < count; i += 1) {
-        const particle = this.spawn(hubIndex);
-        this.spread(particle, i / count);
-        particles.push(particle);
-      }
-    });
-    this.particles = particles;
-  }
-
-  private spawn(hub: number): Particle {
-    const route = this.graph?.routes[hub];
-    return {
-      hub,
-      stage: 'feeder',
-      edge: -1,
-      from: route?.entry ?? 0,
-      sink: null,
-      path: route?.feeder ?? [],
-      t: 0,
-      hops: 0,
-      color: this.hubs[hub]?.color ?? CYAN,
-    };
-  }
-
-  private spread(particle: Particle, along: number) {
-    const steps = Math.floor(along * 10);
-    for (let i = 0; i < steps; i += 1) this.stepOff(particle);
-    particle.t = along;
-  }
-
-  private pickEdge(choices: number[]) {
-    const graph = this.graph;
-    if (!graph || !choices.length) return -1;
-    let total = 0;
-    const weights = choices.map((index) => {
-      const voltage = graph.edges[index]?.voltage ?? 230;
-      const weight = voltage >= 345 ? 3 : 1.4;
-      total += weight;
-      return weight;
-    });
-    let roll = Math.random() * total;
-    for (let i = 0; i < choices.length; i += 1) {
-      roll -= weights[i];
-      if (roll <= 0) return choices[i];
-    }
-    return choices[choices.length - 1];
-  }
-
-  private stepOff(particle: Particle) {
-    const graph = this.graph;
-    const hub = this.hubs[particle.hub];
-    const route = graph?.routes[particle.hub];
-    if (!graph || !hub || !route) {
-      Object.assign(particle, this.spawn(particle.hub));
-      return;
-    }
-
-    if (particle.stage === 'feeder') {
-      particle.from = route.entry;
-      const choices = outwardEdges(graph, route, route.entry, null);
-      const edge = this.pickEdge(choices);
-      if (edge < 0) {
-        this.beginSink(particle, route.entry);
-        return;
-      }
-      this.enterEdge(particle, edge, route.entry);
-      return;
-    }
-
-    if (particle.stage === 'edge') {
-      const edge = graph.edges[particle.edge];
-      if (!edge) {
-        Object.assign(particle, this.spawn(particle.hub));
-        return;
-      }
-      const arrived = edge.a === particle.from ? edge.b : edge.a;
-      particle.hops += 1;
-      const choices = outwardEdges(graph, route, arrived, particle.edge);
-      const next = this.pickEdge(choices);
-      if (next < 0) {
-        this.beginSink(particle, arrived);
-        return;
-      }
-      this.enterEdge(particle, next, arrived);
-      return;
-    }
-
-      const end = particle.path[particle.path.length - 1];
-    if (end) this.flashes.push({ lon: end[0], lat: end[1], age: 0 });
-    Object.assign(particle, this.spawn(particle.hub));
-  }
-
-  private enterEdge(particle: Particle, edgeIndex: number, from: number) {
-    const edge = this.graph?.edges[edgeIndex];
-    if (!edge) {
-      Object.assign(particle, this.spawn(particle.hub));
-      return;
-    }
-    particle.stage = 'edge';
-    particle.edge = edgeIndex;
-    particle.from = from;
-    particle.path = edgeCoords(edge, from);
-    particle.sink = null;
-  }
-
-  private beginSink(particle: Particle, node: number) {
-    const graph = this.graph;
-    const hub = this.hubs[particle.hub];
-    const route = graph?.routes[particle.hub];
-    if (!graph || !hub || !route) {
-      Object.assign(particle, this.spawn(particle.hub));
-      return;
-    }
-    const sink = peelTarget(graph, route, node, hub);
-    const origin = graph.nodes[node];
-    if (!sink || !origin) {
-      if (origin) this.flashes.push({ lon: origin.lon, lat: origin.lat, age: 0 });
-      Object.assign(particle, this.spawn(particle.hub));
-      return;
-    }
-    particle.stage = 'sink';
-    particle.from = node;
-    particle.sink = sink;
-    particle.path = curve([origin.lon, origin.lat], [sink.lon, sink.lat], 0.12, 7);
-    particle.t = 0;
-  }
-
-  private pathFor(particle: Particle) {
-    const key = particle.stage + ':' + particle.hub + ':' + particle.edge + ':' + particle.from + ':' + (particle.sink?.id ?? '');
-    const cached = this.screenCache.get(key);
+  private journeyPath(index: number) {
+    const cached = this.journeyCache.get(index);
     if (cached) return cached;
-    const path = screenPath(particle.path, this.map.project);
-    this.screenCache.set(key, path);
+    const journey = this.journeys[index];
+    if (!journey) return null;
+    const path = screenPath(journey.path, this.map.project);
+    this.journeyCache.set(index, path);
     return path;
+  }
+
+  private beamPath(index: number) {
+    const cached = this.beamCache.get(index);
+    if (cached) return cached;
+    const beam = this.beams[index];
+    if (!beam) return null;
+    const path = screenPath(beam.coords, this.map.project);
+    this.beamCache.set(index, path);
+    return path;
+  }
+
+  private spurPath(index: number) {
+    const cached = this.spurCache.get(index);
+    if (cached) return cached;
+    const spur = this.spurs[index];
+    if (!spur) return null;
+    const path = screenPath(spur.coords, this.map.project);
+    this.spurCache.set(index, path);
+    return path;
+  }
+
+  private journeyCongestion(journey: FlowJourneyDraw) {
+    if (!journey.edgeIds.length) return 0;
+    let peak = 0;
+    for (const edgeId of journey.edgeIds) {
+      peak = Math.max(peak, this.edgeCongestion.get(edgeId) ?? 0);
+    }
+    return peak;
+  }
+
+  private inFocus(journey: FlowJourneyDraw) {
+    if (!this.focus) return true;
+    if (this.focus.plantIds.has(journey.plantId) || this.focus.utilityIds.has(journey.utilityId)) return true;
+    return journey.edgeIds.some((id) => this.focus?.edgeIds.has(id));
+  }
+
+  private strokePath(path: ScreenPath, color: [number, number, number], width: number, alpha: number) {
+    if (path.points.length < 2) return;
+    const ctx = this.ctx;
+    ctx.strokeStyle = rgba(color, alpha);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(path.points[0].x, path.points[0].y);
+    for (let i = 1; i < path.points.length; i += 1) {
+      ctx.lineTo(path.points[i].x, path.points[i].y);
+    }
+    ctx.stroke();
+  }
+
+  private drawShimmer(path: ScreenPath, color: [number, number, number], width: number, alpha: number, phase: number) {
+    if (path.total < 8) return;
+    const wave = this.reduceMotion ? 0.5 : (phase % 1);
+    const head = pointAt(path, wave);
+    const tail = pointAt(path, Math.max(0, wave - Math.min(0.18, 48 / path.total)));
+    const ctx = this.ctx;
+    ctx.strokeStyle = rgba(color, 0.55 * alpha);
+    ctx.lineWidth = width * 0.7;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255,255,255,${0.55 * alpha})`;
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, Math.max(1.1, width * 0.28), 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private draw(advance: boolean) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
-    ctx.globalCompositeOperation = 'lighter';
-
-    if (this.generationOn) this.drawHubs();
-
-    if (this.generationOn) {
-      for (const particle of this.particles) {
-        const path = this.pathFor(particle);
-        if (!path || path.total < 2) continue;
-        const edge = particle.stage === 'edge' ? this.graph?.edges[particle.edge] : null;
-        const flow = edge ? this.edgeFlow.get(edge.id) : null;
-        const hub = this.hubs[particle.hub];
-        const speed =
-          particle.stage === 'edge'
-            ? (flow?.speed ?? 0.008) * 3.1
-            : 0.022 + (hub?.rate ?? 0.4) * 0.024;
-        if (advance && !this.reduceMotion) {
-          particle.t += speed;
-          let guard = 0;
-          while (particle.t >= 1 && guard < 6) {
-            particle.t -= 1;
-            this.stepOff(particle);
-            guard += 1;
-          }
-        }
-        const live = this.pathFor(particle);
-        if (!live || live.total < 2) continue;
-        const congestion = flow?.congestion ?? 0;
-        const color =
-          particle.stage === 'sink'
-            ? ([186, 255, 214] as [number, number, number])
-            : particle.stage === 'edge'
-              ? mix(particle.color, mix(CYAN, WARM, Math.max(0, congestion - 0.08) / 0.92), 0.28)
-              : particle.color;
-        this.drawTrail(live, Math.min(1, particle.t), color, particle.stage === 'feeder' ? 3.1 : 2.7);
-      }
-    }
-
-    this.drawFlashes(advance);
-    ctx.globalCompositeOperation = 'source-over';
-  }
-
-  private drawHubs() {
-    const ctx = this.ctx;
-    const breath = 1 + Math.sin(this.time / 700) * 0.08;
-    this.hubs.forEach((hub, index) => {
-      const screen = this.hubScreen[index];
-      if (!screen) return;
-      const radius = screen.radius * breath * (0.92 + hub.rate * 0.2);
-      const halo = radius * (screen.radius > 16 ? 2.1 : 2.6);
-      const glow = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, halo);
-      glow.addColorStop(0, rgba(hub.color, 1));
-      glow.addColorStop(0.16, rgba(hub.color, 0.72));
-      glow.addColorStop(0.48, rgba(hub.color, 0.22));
-      glow.addColorStop(1, rgba(hub.color, 0));
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(screen.x, screen.y, halo, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.96)';
-      ctx.beginPath();
-      ctx.arc(screen.x, screen.y, Math.max(1.2, radius * 0.18), 0, Math.PI * 2);
-      ctx.fill();
-    });
-  }
-
-  private drawTrail(path: ScreenPath, t: number, color: [number, number, number], width: number) {
-    const ctx = this.ctx;
-    const head = pointAt(path, t);
-    const tailT = Math.max(0, t - Math.min(0.22, 46 / Math.max(path.total, 46)));
-    const steps = 4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    for (let i = 0; i < steps; i += 1) {
-      const a = pointAt(path, tailT + ((t - tailT) * i) / steps);
-      const b = pointAt(path, tailT + ((t - tailT) * (i + 1)) / steps);
-      ctx.strokeStyle = rgba(color, 0.18 + (i / steps) * 0.82);
-      ctx.lineWidth = width * (0.55 + (i / steps) * 0.45);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
-    ctx.fillStyle = rgba(color, 1);
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, width * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.95)';
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, width * 0.38, 0, Math.PI * 2);
-    ctx.fill();
-  }
+    ctx.globalCompositeOperation = 'lighter';
 
-  private drawFlashes(advance: boolean) {
-    const ctx = this.ctx;
-    this.flashes = this.flashes.filter((flash) => flash.age < 1);
-    for (const flash of this.flashes) {
-      if (advance && !this.reduceMotion) flash.age += 0.06;
-      const point = this.map.project([flash.lon, flash.lat]);
-      const radius = 4 + flash.age * 14;
-      const glow = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
-      glow.addColorStop(0, `rgba(220,255,240,${0.42 * (1 - flash.age)})`);
-      glow.addColorStop(1, 'rgba(220,255,240,0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
-      ctx.fill();
+    if (this.generationOn) {
+      this.beams.forEach((beam, index) => {
+        const path = this.beamPath(index);
+        if (!path || path.total < 2) return;
+        const focused = !this.focus || this.focus.edgeIds.has(beam.id);
+        const width = beamWidth(beam.mw);
+        const alpha = focused ? 0.55 : 0.1;
+        this.strokePath(path, beam.color, width + 2.4, 0.16 * alpha);
+        this.strokePath(path, beam.color, width, 0.42 * alpha);
+        if (beam.mw > 8) {
+          this.drawShimmer(path, beam.color, width, alpha, (advance ? this.time / 2400 : 0) + index * 0.07);
+        }
+      });
+
+      this.journeys.forEach((journey, index) => {
+        const path = this.journeyPath(index);
+        if (!path || path.total < 2) return;
+        const congestion = this.journeyCongestion(journey);
+        const color = mix(journey.color, STRESS, Math.max(0, congestion - 0.42) / 0.58);
+        const focused = this.inFocus(journey);
+        const width = beamWidth(journey.mw);
+        const alpha = focused ? 1 : 0.14;
+        this.strokePath(path, color, width + 3.2, 0.12 * alpha);
+        this.strokePath(path, color, width, 0.38 * alpha);
+        this.drawShimmer(path, color, width, alpha, (advance ? this.time / 1800 : 0.35) + index * 0.11);
+      });
+
+      this.spurs.forEach((spur, index) => {
+        const path = this.spurPath(index);
+        if (!path || path.total < 2) return;
+        const focused = !this.focus || this.focus.utilityIds.has(spur.utilityId);
+        this.strokePath(path, [186, 214, 230], 0.8, focused ? 0.22 : 0.06);
+      });
     }
-    if (this.flashes.length > 120) this.flashes.splice(0, this.flashes.length - 120);
+
+    ctx.globalCompositeOperation = 'source-over';
   }
 }

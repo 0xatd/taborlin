@@ -14,7 +14,7 @@ const folders = [
   {
     href: '/maps/us-grid',
     name: 'us-grid/',
-    detail: 'US Electric Grid: 52 plants, 230kV+ transmission, live $/sec wholesale flow',
+    detail: 'US Electric Grid: utility demand, plant dispatch, and 230kV+ transmission flow',
   },
 ] as const;
 

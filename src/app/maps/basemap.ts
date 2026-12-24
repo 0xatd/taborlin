@@ -11,7 +11,7 @@ export const editorialBasemap = {
     {
       id: 'background',
       type: 'background' as const,
-      paint: { 'background-color': '#121820' },
+      paint: { 'background-color': '#080c12' },
     },
     {
       id: 'landcover',
@@ -19,8 +19,8 @@ export const editorialBasemap = {
       source: 'openmaptiles',
       'source-layer': 'landcover',
       paint: {
-        'fill-color': '#161d27',
-        'fill-opacity': 0.7,
+        'fill-color': '#0e141c',
+        'fill-opacity': 0.62,
       },
     },
     {
@@ -29,8 +29,8 @@ export const editorialBasemap = {
       source: 'openmaptiles',
       'source-layer': 'landuse',
       paint: {
-        'fill-color': '#18202b',
-        'fill-opacity': 0.35,
+        'fill-color': '#10161f',
+        'fill-opacity': 0.28,
       },
     },
     {
@@ -38,7 +38,7 @@ export const editorialBasemap = {
       type: 'fill' as const,
       source: 'openmaptiles',
       'source-layer': 'water',
-      paint: { 'fill-color': '#0a1018' },
+      paint: { 'fill-color': '#06090e' },
     },
     {
       id: 'waterway',
@@ -46,9 +46,9 @@ export const editorialBasemap = {
       source: 'openmaptiles',
       'source-layer': 'waterway',
       paint: {
-        'line-color': '#0d141c',
-        'line-width': 0.6,
-        'line-opacity': 0.7,
+        'line-color': '#090d13',
+        'line-width': 0.5,
+        'line-opacity': 0.55,
       },
     },
     {
@@ -58,9 +58,9 @@ export const editorialBasemap = {
       'source-layer': 'boundary',
       filter: ['==', ['get', 'admin_level'], 4],
       paint: {
-        'line-color': '#314155',
-        'line-width': 0.7,
-        'line-opacity': 0.7,
+        'line-color': '#243140',
+        'line-width': 0.55,
+        'line-opacity': 0.48,
       },
     },
     {
@@ -70,9 +70,9 @@ export const editorialBasemap = {
       'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 2], ['!', ['has', 'claimed_by']]],
       paint: {
-        'line-color': '#3b4d63',
-        'line-width': 0.95,
-        'line-opacity': 0.82,
+        'line-color': '#2c3c4e',
+        'line-width': 0.8,
+        'line-opacity': 0.62,
       },
     },
   ],
