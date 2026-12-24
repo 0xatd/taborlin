@@ -154,54 +154,52 @@ function outerRings(geometry: Geometry): Coord[][] {
   return [];
 }
 
-export function dissolveOutlines(geometries: Geometry[], cell = 0.08): Coord[][] {
-  const rings = geometries.flatMap((geometry) => outerRings(geometry)).filter((ring) => ring.length > 3);
-  if (!rings.length) return [];
-  let minLon = Infinity;
-  let minLat = Infinity;
-  let maxLon = -Infinity;
-  let maxLat = -Infinity;
-  for (const ring of rings) {
-    for (const [lon, lat] of ring) {
-      minLon = Math.min(minLon, lon);
-      minLat = Math.min(minLat, lat);
-      maxLon = Math.max(maxLon, lon);
-      maxLat = Math.max(maxLat, lat);
+export type PoolOutlineInput = {
+  regionId: string;
+  geometry: Geometry;
+  rank: number;
+};
+
+function fillRing(
+  ring: Coord[],
+  minLon: number,
+  minLat: number,
+  cell: number,
+  cols: number,
+  rows: number,
+  write: (index: number) => void,
+) {
+  for (let row = 0; row < rows; row += 1) {
+    const lat = minLat + (row + 0.5) * cell;
+    const hits: number[] = [];
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if (yi > lat === yj > lat) continue;
+      hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
+    }
+    hits.sort((a, b) => a - b);
+    for (let h = 0; h + 1 < hits.length; h += 2) {
+      const start = Math.max(0, Math.floor((hits[h] - minLon) / cell));
+      const end = Math.min(cols - 1, Math.ceil((hits[h + 1] - minLon) / cell));
+      for (let col = start; col <= end; col += 1) write(row * cols + col);
     }
   }
-  minLon -= cell;
-  minLat -= cell;
-  maxLon += cell;
-  maxLat += cell;
-  const cols = Math.max(2, Math.ceil((maxLon - minLon) / cell));
-  const rows = Math.max(2, Math.ceil((maxLat - minLat) / cell));
-  const filled = new Uint8Array(cols * rows);
+}
 
-  for (const ring of rings) {
-    for (let row = 0; row < rows; row += 1) {
-      const lat = minLat + (row + 0.5) * cell;
-      const hits: number[] = [];
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-        const [xi, yi] = ring[i];
-        const [xj, yj] = ring[j];
-        if (yi > lat === yj > lat) continue;
-        hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
-      }
-      hits.sort((a, b) => a - b);
-      for (let h = 0; h + 1 < hits.length; h += 2) {
-        const start = Math.max(0, Math.floor((hits[h] - minLon) / cell));
-        const end = Math.min(cols - 1, Math.ceil((hits[h + 1] - minLon) / cell));
-        for (let col = start; col <= end; col += 1) filled[row * cols + col] = 1;
-      }
-    }
-  }
-
-  const at = (col: number, row: number) => col >= 0 && row >= 0 && col < cols && row < rows && filled[row * cols + col] === 1;
+function outlineEdges(
+  owned: (col: number, row: number) => boolean,
+  minLon: number,
+  minLat: number,
+  cell: number,
+  cols: number,
+  rows: number,
+): Coord[][] {
   const lines: Coord[][] = [];
   for (let row = 0; row <= rows; row += 1) {
     let start = -1;
     for (let col = 0; col <= cols; col += 1) {
-      const edge = col < cols && at(col, row) !== at(col, row - 1);
+      const edge = col < cols && owned(col, row) !== owned(col, row - 1);
       if (edge && start < 0) start = col;
       if (!edge && start >= 0) {
         const y = minLat + row * cell;
@@ -216,7 +214,7 @@ export function dissolveOutlines(geometries: Geometry[], cell = 0.08): Coord[][]
   for (let col = 0; col <= cols; col += 1) {
     let start = -1;
     for (let row = 0; row <= rows; row += 1) {
-      const edge = row < rows && at(col, row) !== at(col - 1, row);
+      const edge = row < rows && owned(col, row) !== owned(col - 1, row);
       if (edge && start < 0) start = row;
       if (!edge && start >= 0) {
         const x = minLon + col * cell;
@@ -229,6 +227,71 @@ export function dissolveOutlines(geometries: Geometry[], cell = 0.08): Coord[][]
     }
   }
   return lines;
+}
+
+export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.08): Map<string, Coord[][]> {
+  const prepared = items
+    .map((item) => ({
+      ...item,
+      rings: outerRings(item.geometry).filter((ring) => ring.length > 3),
+    }))
+    .filter((item) => item.rings.length);
+  const outlines = new Map<string, Coord[][]>();
+  if (!prepared.length) return outlines;
+
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const item of prepared) {
+    for (const ring of item.rings) {
+      for (const [lon, lat] of ring) {
+        minLon = Math.min(minLon, lon);
+        minLat = Math.min(minLat, lat);
+        maxLon = Math.max(maxLon, lon);
+        maxLat = Math.max(maxLat, lat);
+      }
+    }
+  }
+  minLon -= cell;
+  minLat -= cell;
+  maxLon += cell;
+  maxLat += cell;
+  const cols = Math.max(2, Math.ceil((maxLon - minLon) / cell));
+  const rows = Math.max(2, Math.ceil((maxLat - minLat) / cell));
+  const owner = new Int16Array(cols * rows);
+  const rank = new Uint8Array(cols * rows);
+  const regionIndex = new Map<string, number>();
+  const regionIds: string[] = [];
+
+  const indexOf = (regionId: string) => {
+    const existing = regionIndex.get(regionId);
+    if (existing) return existing;
+    const next = regionIds.length + 1;
+    regionIndex.set(regionId, next);
+    regionIds.push(regionId);
+    return next;
+  };
+
+  for (const item of prepared) {
+    const id = indexOf(item.regionId);
+    const itemRank = Math.max(1, Math.min(255, Math.round(item.rank)));
+    for (const ring of item.rings) {
+      fillRing(ring, minLon, minLat, cell, cols, rows, (index) => {
+        if (itemRank > rank[index] || (itemRank === rank[index] && owner[index] === 0)) {
+          owner[index] = id;
+          rank[index] = itemRank;
+        }
+      });
+    }
+  }
+
+  for (const regionId of regionIds) {
+    const id = regionIndex.get(regionId) ?? 0;
+    const at = (col: number, row: number) => col >= 0 && row >= 0 && col < cols && row < rows && owner[row * cols + col] === id;
+    outlines.set(regionId, outlineEdges(at, minLon, minLat, cell, cols, rows));
+  }
+  return outlines;
 }
 
 export function curve(from: Coord, to: Coord, bend = 0.18, steps = 10): Coord[] {

@@ -285,6 +285,35 @@ export function regionForControlArea(name: string): RegionId | null {
   return 'west';
 }
 
+export function isOverlayControlArea(name: string) {
+  const value = name.toUpperCase();
+  return (
+    value.includes('WESTERN AREA POWER') ||
+    value.includes('SOUTHWESTERN POWER ADMINISTRATION') ||
+    value.includes('SOUTHEASTERN POWER ADMINISTRATION') ||
+    value.includes('BALANCING AUTHORITY OF NORTHERN CALIFORNIA') ||
+    value.includes('TURLOCK') ||
+    value.includes('GRIDFORCE ENERGY MANAGEMENT')
+  );
+}
+
+export function controlAreaOutlineRank(name: string, regionId: RegionId) {
+  if (isOverlayControlArea(name)) return 1;
+  if (regionId === 'ercot') return 110;
+  if (regionId === 'caiso') return 108;
+  if (regionId === 'nyiso') return 106;
+  if (regionId === 'isone') return 104;
+  if (regionId === 'pjm') return 102;
+  if (regionId === 'spp') return 96;
+  if (regionId === 'miso') return 94;
+  if (regionId === 'frcc') return 80;
+  if (regionId === 'serc') return 75;
+  if (regionId === 'west') return 60;
+  if (name.toUpperCase().includes('BONNEVILLE')) return 40;
+  if (regionId === 'nwpp') return 50;
+  return 10;
+}
+
 export function eiaRespondentRegion(code: string): RegionId | null {
   const value = code.toUpperCase();
   if (value === 'PJM') return 'pjm';
