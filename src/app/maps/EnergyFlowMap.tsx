@@ -809,8 +809,8 @@ export function EnergyFlowMap() {
         source: 'iso-outlines',
         paint: {
           'line-color': '#05080c',
-          'line-width': 3.1,
-          'line-opacity': 0.92,
+          'line-width': 3.35,
+          'line-opacity': 0.94,
         },
       });
       map.addLayer({
@@ -819,8 +819,8 @@ export function EnergyFlowMap() {
         source: 'iso-outlines',
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': 1.45,
-          'line-opacity': 0.95,
+          'line-width': 1.7,
+          'line-opacity': 0.98,
         },
       });
     }
