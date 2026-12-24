@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { MapsDirectory } from './MapsDirectory';
 import './maps.css';
 
-const description = 'A directory of the wind map and the U.S. electric grid map.';
+const description = 'A directory of the wind map and the U.S. energy flow and dollar value map.';
 
 export const metadata: Metadata = {
   title: { absolute: 'Maps | Taborlin' },

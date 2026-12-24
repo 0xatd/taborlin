@@ -11,7 +11,7 @@ export const editorialBasemap = {
     {
       id: 'background',
       type: 'background' as const,
-      paint: { 'background-color': '#080c12' },
+      paint: { 'background-color': '#070b10' },
     },
     {
       id: 'landcover',
@@ -58,9 +58,9 @@ export const editorialBasemap = {
       'source-layer': 'boundary',
       filter: ['==', ['get', 'admin_level'], 4],
       paint: {
-        'line-color': '#243140',
-        'line-width': 0.55,
-        'line-opacity': 0.48,
+        'line-color': '#4a5d70',
+        'line-width': 0.7,
+        'line-opacity': 0.72,
       },
     },
     {

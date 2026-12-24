@@ -30,11 +30,66 @@ export function pointInRing(lon: number, lat: number, ring: Coord[]) {
   return inside;
 }
 
-export function containsPoint(geometry: Geometry, lon: number, lat: number) {
+export function geometryCentroid(geometry: Geometry): Coord | null {
   const rings = ringsOf(geometry).filter((ring) => ring.length > 3);
-  if (!rings.length) return false;
+  if (!rings.length) return null;
   const outer = rings.reduce((best, ring) => (ring.length > best.length ? ring : best), rings[0]);
-  return pointInRing(lon, lat, outer);
+  let area = 0;
+  let lon = 0;
+  let lat = 0;
+  for (let i = 0, j = outer.length - 1; i < outer.length; j = i, i += 1) {
+    const cross = outer[j][0] * outer[i][1] - outer[i][0] * outer[j][1];
+    area += cross;
+    lon += (outer[j][0] + outer[i][0]) * cross;
+    lat += (outer[j][1] + outer[i][1]) * cross;
+  }
+  if (Math.abs(area) < 1e-9) {
+    return [
+      outer.reduce((sum, point) => sum + point[0], 0) / outer.length,
+      outer.reduce((sum, point) => sum + point[1], 0) / outer.length,
+    ];
+  }
+  return [lon / (3 * area), lat / (3 * area)];
+}
+
+function polygonsOf(geometry: Geometry): Coord[][][] {
+  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates)) {
+    return [
+      (geometry.coordinates as number[][][]).map((ring) =>
+        ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord),
+      ),
+    ];
+  }
+  if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
+    return (geometry.coordinates as number[][][][]).map((polygon) =>
+      polygon.map((ring) => ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)),
+    );
+  }
+  return [];
+}
+
+function ringArea(ring: Coord[]) {
+  let area = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+  }
+  return Math.abs(area) / 2;
+}
+
+export function containsPoint(geometry: Geometry, lon: number, lat: number) {
+  return polygonsOf(geometry).some((polygon) => {
+    const [outer, ...holes] = polygon.filter((ring) => ring.length > 3);
+    if (!outer || !pointInRing(lon, lat, outer)) return false;
+    return !holes.some((hole) => pointInRing(lon, lat, hole));
+  });
+}
+
+export function containingArea(geometry: Geometry, lon: number, lat: number) {
+  const hits = polygonsOf(geometry)
+    .map((polygon) => polygon.filter((ring) => ring.length > 3)[0])
+    .filter((outer): outer is Coord[] => Boolean(outer) && pointInRing(lon, lat, outer));
+  if (!hits.length) return null;
+  return Math.min(...hits.map(ringArea));
 }
 
 export function interiorPoints(geometry: Geometry, count: number): Coord[] {
@@ -84,6 +139,96 @@ export function nearestPoints(target: Coord, lines: Coord[][], count: number) {
     best.push(local);
   });
   return best.sort((a, b) => a.dist - b.dist).slice(0, count);
+}
+
+function outerRings(geometry: Geometry): Coord[][] {
+  if (geometry.type === 'Polygon' && Array.isArray(geometry.coordinates)) {
+    const ring = (geometry.coordinates as number[][][])[0] ?? [];
+    return [ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord)];
+  }
+  if (geometry.type === 'MultiPolygon' && Array.isArray(geometry.coordinates)) {
+    return (geometry.coordinates as number[][][][]).map((polygon) =>
+      (polygon[0] ?? []).filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Coord),
+    );
+  }
+  return [];
+}
+
+export function dissolveOutlines(geometries: Geometry[], cell = 0.08): Coord[][] {
+  const rings = geometries.flatMap((geometry) => outerRings(geometry)).filter((ring) => ring.length > 3);
+  if (!rings.length) return [];
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const ring of rings) {
+    for (const [lon, lat] of ring) {
+      minLon = Math.min(minLon, lon);
+      minLat = Math.min(minLat, lat);
+      maxLon = Math.max(maxLon, lon);
+      maxLat = Math.max(maxLat, lat);
+    }
+  }
+  minLon -= cell;
+  minLat -= cell;
+  maxLon += cell;
+  maxLat += cell;
+  const cols = Math.max(2, Math.ceil((maxLon - minLon) / cell));
+  const rows = Math.max(2, Math.ceil((maxLat - minLat) / cell));
+  const filled = new Uint8Array(cols * rows);
+
+  for (const ring of rings) {
+    for (let row = 0; row < rows; row += 1) {
+      const lat = minLat + (row + 0.5) * cell;
+      const hits: number[] = [];
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+        const [xi, yi] = ring[i];
+        const [xj, yj] = ring[j];
+        if (yi > lat === yj > lat) continue;
+        hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
+      }
+      hits.sort((a, b) => a - b);
+      for (let h = 0; h + 1 < hits.length; h += 2) {
+        const start = Math.max(0, Math.floor((hits[h] - minLon) / cell));
+        const end = Math.min(cols - 1, Math.ceil((hits[h + 1] - minLon) / cell));
+        for (let col = start; col <= end; col += 1) filled[row * cols + col] = 1;
+      }
+    }
+  }
+
+  const at = (col: number, row: number) => col >= 0 && row >= 0 && col < cols && row < rows && filled[row * cols + col] === 1;
+  const lines: Coord[][] = [];
+  for (let row = 0; row <= rows; row += 1) {
+    let start = -1;
+    for (let col = 0; col <= cols; col += 1) {
+      const edge = col < cols && at(col, row) !== at(col, row - 1);
+      if (edge && start < 0) start = col;
+      if (!edge && start >= 0) {
+        const y = minLat + row * cell;
+        lines.push([
+          [minLon + start * cell, y],
+          [minLon + col * cell, y],
+        ]);
+        start = -1;
+      }
+    }
+  }
+  for (let col = 0; col <= cols; col += 1) {
+    let start = -1;
+    for (let row = 0; row <= rows; row += 1) {
+      const edge = row < rows && at(col, row) !== at(col - 1, row);
+      if (edge && start < 0) start = row;
+      if (!edge && start >= 0) {
+        const x = minLon + col * cell;
+        lines.push([
+          [x, minLat + start * cell],
+          [x, minLat + row * cell],
+        ]);
+        start = -1;
+      }
+    }
+  }
+  return lines;
 }
 
 export function curve(from: Coord, to: Coord, bend = 0.18, steps = 10): Coord[] {
