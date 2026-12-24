@@ -15,6 +15,7 @@ import {
   fuelLabel,
   fuelTotal,
   isoSeam,
+  regionBalance,
   isoWash,
   priceStats,
   regionForControlArea,
@@ -29,7 +30,7 @@ import { FlowArcs } from './flowArcs';
 import { METRO_HUBS } from './flowCorridors';
 import { degreeDays, historicalPayload, historyLabel, simulatePayload, type HubWeather, type SimControls } from './gridModes';
 import { containingArea, containsPoint, dissolveOutlines, geometryCentroid, type Coord } from './geo';
-import { solveDcPowerFlow, type DcBranchFlow } from './dcpf';
+import { solarFactor, solveDcPowerFlow, type DcBranchFlow } from './dcpf';
 
 type Geometry = {
   type?: string;
@@ -116,6 +117,51 @@ const PILL_OFFSET: Partial<Record<RegionId, [number, number]>> = {
 
 function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
+}
+
+const MIX_BAR: FuelKey[] = ['gas', 'nuclear', 'wind', 'solar', 'coal', 'hydro'];
+
+function plantOutputs(plants: PlantPoint[], payload: EnergyFlowPayload) {
+  const nameplate = new Map<string, number>();
+  for (const plant of plants) {
+    if (plant.fuel === 'other') continue;
+    const regionId = regionForPoint(plant.lon, plant.lat);
+    const key = regionId + ':' + plant.fuel;
+    nameplate.set(key, (nameplate.get(key) ?? 0) + plant.mw);
+  }
+  const regions = new Map(payload.regions.map((region) => [region.id, region]));
+  return plants.map((plant) => {
+    const regionId = regionForPoint(plant.lon, plant.lat);
+    const region = regions.get(regionId);
+    const fuel = plant.fuel === 'other' ? null : plant.fuel;
+    const catalog = fuel ? nameplate.get(regionId + ':' + fuel) ?? plant.mw : plant.mw;
+    const liveFuel = fuel && region ? Math.max(0, region.fuelMw[fuel] ?? 0) : 0;
+    const factor = catalog > 0 ? Math.min(1, liveFuel / catalog) : 0;
+    const daylight = fuel === 'solar' ? solarFactor(plant.lon, payload.asOf) : 1;
+    const liveMw = Math.max(0, plant.mw * factor * daylight);
+    return {
+      ...plant,
+      regionId,
+      liveMw,
+      util: plant.mw > 0 ? liveMw / plant.mw : 0,
+      priceMwh: region?.priceMwh ?? payload.totals.avgWholesale,
+    };
+  });
+}
+
+function liveStamp() {
+  return new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'America/Los_Angeles',
+    timeZoneName: 'short',
+  }).format(new Date());
+}
+
+function scenarioName(sim: SimControls) {
+  if (sim.tempShift >= 25 && sim.solarPct === 100 && sim.windPct === 70) return 'Heat dome';
+  if (sim.tempShift <= -20 && sim.solarPct === 35 && sim.windPct === 120) return 'Winter freeze';
+  return `Temp ${sim.tempShift > 0 ? '+' : ''}${sim.tempShift}°F · Solar ${sim.solarPct}% · Wind ${sim.windPct}%`;
 }
 
 function regionById(payload: EnergyFlowPayload, id: string | null) {
@@ -263,6 +309,8 @@ export function EnergyFlowMap() {
   const [legendOpen, setLegendOpen] = useState(true);
   const [search, setSearch] = useState('');
   const [searchNote, setSearchNote] = useState('');
+  const [clock, setClock] = useState('');
+  const [plantHover, setPlantHover] = useState<{ id: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -561,10 +609,12 @@ export function EnergyFlowMap() {
     };
   }, [controlAreas]);
 
+  const livePlants = useMemo(() => plantOutputs(plants, viewPayload), [plants, viewPayload]);
+
   const plantFeatures = useMemo(() => {
     return {
       type: 'FeatureCollection' as const,
-      features: plants.map((plant) => ({
+      features: livePlants.map((plant) => ({
         type: 'Feature' as const,
         id: plant.id,
         properties: {
@@ -572,12 +622,15 @@ export function EnergyFlowMap() {
           name: plant.name,
           fuel: plant.fuel,
           mw: plant.mw,
+          liveMw: plant.liveMw,
+          ring: 4.2 + Math.sqrt(Math.max(plant.mw, 1)) / 16,
+          core: 1.5 + Math.sqrt(Math.max(plant.liveMw, 1)) / 18,
           color: plant.fuel === 'other' ? '#9aa7b2' : fuelColor[plant.fuel],
         },
         geometry: { type: 'Point', coordinates: [plant.lon, plant.lat] },
       })),
     };
-  }, [plants]);
+  }, [livePlants]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -771,9 +824,9 @@ export function EnergyFlowMap() {
         type: 'line',
         source: 'transmission',
         paint: {
-          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#6f8ea3', 345, '#c5d7e4', 500, '#f2f7fa', 765, '#ffffff'],
+          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#5d7c8e', 345, '#7a9aaf', 500, '#8eafc0', 765, '#9bb8c8'],
           'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 1.6, 345, 2.6, 500, 3.8, 765, 4.8],
-          'line-opacity': 0.22,
+          'line-opacity': 0.18,
           'line-blur': 1.4,
         },
       });
@@ -782,9 +835,9 @@ export function EnergyFlowMap() {
         type: 'line',
         source: 'transmission',
         paint: {
-          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#8eabbe', 345, '#d5e3ec', 500, '#f4f8fb', 765, '#ffffff'],
+          'line-color': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#6f8ea0', 345, '#86a9bb', 500, '#97b6c6', 765, '#a6c2d0'],
           'line-width': ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, 0.55, 345, 1.05, 500, 1.55, 765, 2.05],
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.2, 0.72, 5.4, 0.9],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.2, 0.62, 5.4, 0.78],
         },
       });
       map.on('click', 'transmission-hit', (event) => {
@@ -917,27 +970,44 @@ export function EnergyFlowMap() {
         },
       });
       map.addLayer({
+        id: 'plant-ring',
+        type: 'circle',
+        source: 'plants',
+        paint: {
+          'circle-color': ['get', 'color'],
+          'circle-opacity': 0,
+          'circle-radius': ['get', 'ring'],
+          'circle-stroke-width': 1.1,
+          'circle-stroke-color': ['get', 'color'],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.45, 5.8, 0.78],
+        },
+      });
+      map.addLayer({
         id: 'plant-core',
         type: 'circle',
         source: 'plants',
         paint: {
           'circle-color': ['get', 'color'],
-          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 400, 4.2, 1200, 6.4, 3000, 9.2, 7000, 12],
-          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.62, 5.8, 0.94],
-          'circle-stroke-width': 0.6,
+          'circle-radius': ['get', 'core'],
+          'circle-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.7, 5.8, 0.96],
+          'circle-stroke-width': 0.4,
           'circle-stroke-color': '#e7eef4',
-          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.55, 5.8, 0.9],
+          'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.4, 5.8, 0.7],
         },
       });
       map.on('click', 'plant-hit', (event) => {
         const id = String(event.features?.[0]?.properties?.id ?? '');
         if (id) setSelected({ kind: 'plant', id });
       });
-      map.on('mouseenter', 'plant-core', () => {
+      map.on('mousemove', 'plant-hit', (event) => {
+        const id = String(event.features?.[0]?.properties?.id ?? '');
+        if (!id || !event.point) return;
         map.getCanvas().style.cursor = 'pointer';
+        setPlantHover({ id, x: event.point.x, y: event.point.y });
       });
-      map.on('mouseleave', 'plant-core', () => {
+      map.on('mouseleave', 'plant-hit', () => {
         map.getCanvas().style.cursor = '';
+        setPlantHover(null);
       });
     }
   }, [mapReady, plantFeatures]);
@@ -947,6 +1017,9 @@ export function EnergyFlowMap() {
     if (!map || !mapReady) return;
     if (map.getLayer('plant-core')) {
       map.setLayoutProperty('plant-core', 'visibility', layers.plants ? 'visible' : 'none');
+    }
+    if (map.getLayer('plant-ring')) {
+      map.setLayoutProperty('plant-ring', 'visibility', layers.plants ? 'visible' : 'none');
     }
     if (map.getLayer('plant-hit')) {
       map.setLayoutProperty('plant-hit', 'visibility', layers.plants ? 'visible' : 'none');
@@ -1090,7 +1163,8 @@ export function EnergyFlowMap() {
     selected?.kind === 'utility'
       ? utilityAreas?.features.find((feature) => String(feature.properties.OBJECTID_1 ?? feature.id) === selected.id)
       : null;
-  const selectedPlant = selected?.kind === 'plant' ? plants.find((plant) => plant.id === selected.id) : null;
+  const selectedPlant = selected?.kind === 'plant' ? livePlants.find((plant) => plant.id === selected.id) : null;
+  const hoveredPlant = plantHover ? livePlants.find((plant) => plant.id === plantHover.id) : null;
   const selectedCorridor = selected?.kind === 'corridor' ? dcFlows.find((branch) => branch.id === selected.id) : null;
   const utilityRegion = selectedUtility
     ? regionById(viewPayload, String(selectedUtility.properties.regionId ?? ''))
@@ -1139,6 +1213,13 @@ export function EnergyFlowMap() {
     .sort((a, b) => b.dollarsPerHour - a.dollarsPerHour);
 
   useEffect(() => {
+    const tick = () => setClock(liveStamp());
+    tick();
+    const timer = window.setInterval(tick, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     fetch('/api/grid/temps', { signal: controller.signal })
       .then(async (response) => {
@@ -1179,7 +1260,7 @@ export function EnergyFlowMap() {
     };
     map.getSource('transmission')?.setData(data);
     const pricePaint = ['interpolate', ['linear'], ['get', 'lmp'], -20, '#2ad4c8', 18, '#3aa0d8', 36, '#7eb7c4', 52, '#e0b15a', 80, '#e07848', 140, '#d24545'];
-    const voltagePaint = ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#8eabbe', 345, '#d5e3ec', 500, '#f4f8fb', 765, '#ffffff'];
+    const voltagePaint = ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#6f8ea0', 345, '#86a9bb', 500, '#97b6c6', 765, '#a6c2d0'];
     if (map.getLayer('transmission-line')) map.setPaintProperty('transmission-line', 'line-color', wireColor === 'price' ? pricePaint : voltagePaint);
     if (map.getLayer('transmission-glow')) map.setPaintProperty('transmission-glow', 'line-color', wireColor === 'price' ? pricePaint : voltagePaint);
   }, [lines, mapReady, viewPayload, wireColor]);
@@ -1251,19 +1332,42 @@ export function EnergyFlowMap() {
           {searchNote && <span>{searchNote}</span>}
         </form>
         <header className="energy-hud">
+          <p className="energy-stamp">
+            {mode === 'live'
+              ? `${clock || 'Live'} · Live`
+              : mode === 'historical'
+                ? `${historyLabel(payload, hour)} · Historical`
+                : `${scenarioName(sim)} · Simulation`}
+          </p>
           <div>
             <span>Demand</span>
             <b>{viewPayload.totals.demandGw.toFixed(1)} GW</b>
           </div>
           <div>
-            <span>Dollar flow</span>
-            <b>${viewPayload.totals.dollarFlowMPerHour.toFixed(1)}M/hr</b>
+            <span>Wholesale</span>
+            <b>${viewPayload.totals.wholesaleGenMPerHour.toFixed(1)}M/hr</b>
           </div>
           <div>
-            <span>Wholesale</span>
-            <b>${viewPayload.totals.avgWholesale.toFixed(1)}/MWh</b>
+            <span>Retail</span>
+            <b>${viewPayload.totals.retailMPerHour.toFixed(1)}M/hr</b>
           </div>
           <em className={'energy-badge is-' + viewPayload.source}>{sourceLabel(viewPayload.source)}</em>
+          <div className="energy-mix" aria-label="National fuel mix">
+            {MIX_BAR.map((key) => {
+              const mix = viewPayload.totals.fuelMw ?? {};
+              const total = Math.max(1, MIX_BAR.reduce((sum, fuel) => sum + (mix[fuel] ?? 0), 0));
+              const share = (mix[key] ?? 0) / total;
+              return <i key={key} title={`${fuelLabel[key]} ${Math.round(share * 100)}%`} style={{ width: share * 100 + '%', background: fuelColor[key] }} />;
+            })}
+          </div>
+          <div className="energy-mix-legend">
+            {MIX_BAR.map((key) => (
+              <span key={key}>
+                <i style={{ background: fuelColor[key] }} />
+                {fuelLabel[key]}
+              </span>
+            ))}
+          </div>
         </header>
         <div className="energy-wire" role="group" aria-label="Wire color">
           <button type="button" className={wireColor === 'voltage' ? 'is-active' : undefined} onClick={() => setWireColor('voltage')}>
@@ -1298,14 +1402,21 @@ export function EnergyFlowMap() {
           </button>
           {legendOpen && (
             <ol className="energy-scoreboard">
-              {scoreboard.map((region) => (
-                <li key={region.id}>
-                  <i style={{ background: isoWash(region.id) }} />
-                  <b>{region.short}</b>
-                  <span>{(region.demandMw / 1000).toFixed(1)} GW</span>
-                  <em>{formatHourlyMoney(region.dollarsPerHour)}/hr</em>
-                </li>
-              ))}
+              {scoreboard.map((region) => {
+                const balance = regionBalance(region);
+                return (
+                  <li key={region.id}>
+                    <i style={{ background: isoWash(region.id) }} />
+                    <b>{region.short}</b>
+                    <span>{(region.demandMw / 1000).toFixed(1)} GW</span>
+                    <span className={balance.surplusMw >= 0 ? 'is-surplus' : 'is-deficit'}>
+                      {balance.surplusMw >= 0 ? '+' : ''}
+                      {(balance.surplusMw / 1000).toFixed(1)} GW
+                    </span>
+                    <em>{formatHourlyMoney(region.dollarsPerHour)}/hr</em>
+                  </li>
+                );
+              })}
             </ol>
           )}
           {plantsVisible && <small>Zoomed corridors: estimated DC power flow</small>}
@@ -1420,6 +1531,16 @@ export function EnergyFlowMap() {
             <p className="energy-stat">{selectedCorridor.voltage} kV corridor</p>
           </aside>
         )}
+        {hoveredPlant && plantHover && !selectedPlant && (
+          <div className="energy-plant-tip" style={{ left: plantHover.x + 12, top: plantHover.y + 12 }}>
+            <b>{hoveredPlant.name}</b>
+            <span>
+              {hoveredPlant.fuel === 'other' ? 'Plant' : fuelLabel[hoveredPlant.fuel]} · {Math.round(hoveredPlant.liveMw).toLocaleString()} /{' '}
+              {Math.round(hoveredPlant.mw).toLocaleString()} MW · {Math.round(hoveredPlant.util * 100)}%
+            </span>
+            <span>${hoveredPlant.priceMwh.toFixed(1)}/MWh</span>
+          </div>
+        )}
         {selectedPlant && (
           <aside className="energy-drawer" aria-live="polite">
             <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
@@ -1427,7 +1548,11 @@ export function EnergyFlowMap() {
             </button>
             <p className="energy-kicker">{selectedPlant.fuel === 'other' ? 'Plant' : fuelLabel[selectedPlant.fuel]}</p>
             <h2>{selectedPlant.name}</h2>
-            <p className="energy-stat">{Math.round(selectedPlant.mw).toLocaleString()} MW nameplate</p>
+            <p className="energy-stat">
+              {Math.round(selectedPlant.liveMw).toLocaleString()} MW live · {Math.round(selectedPlant.mw).toLocaleString()} MW nameplate ·{' '}
+              {Math.round(selectedPlant.util * 100)}%
+            </p>
+            <p className="energy-stat">${selectedPlant.priceMwh.toFixed(1)}/MWh wholesale</p>
           </aside>
         )}
         {selectedRegion && spark && (
@@ -1439,6 +1564,11 @@ export function EnergyFlowMap() {
             <h2>{selectedRegion.name}</h2>
             <p className="energy-stat">
               {formatMw(selectedRegion.demandMw)} · ${selectedRegion.priceMwh.toFixed(1)}/MWh · {selectedRegion.priceCadence}
+            </p>
+            <p className="energy-stat">
+              {regionBalance(selectedRegion).surplusMw >= 0 ? 'Surplus' : 'Deficit'}{' '}
+              {formatMw(Math.abs(regionBalance(selectedRegion).surplusMw))} · {regionBalance(selectedRegion).tightness} · $
+              {selectedRegion.priceMwh.toFixed(1)}/MWh
             </p>
             {selectedWeather && (
               <p className="energy-stat">

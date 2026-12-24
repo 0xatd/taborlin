@@ -709,10 +709,52 @@
   flex-wrap: wrap;
   align-items: stretch;
   justify-content: center;
-  gap: 12px 18px;
+  gap: 8px 18px;
   max-width: 100%;
-  padding: 10px 14px;
+  padding: 10px 14px 8px;
   border-radius: 12px;
+}
+.energy-stamp {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #d5dee6;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.energy-hud .energy-mix {
+  flex: 1 0 100%;
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(214, 226, 234, 0.12);
+}
+.energy-mix i {
+  display: block;
+  height: 8px;
+  flex: 0 0 auto;
+}
+.energy-hud .energy-mix-legend {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+}
+.energy-mix-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #c5d2dc;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.energy-mix-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
 }
 .energy-hud div {
   display: grid;
@@ -727,6 +769,9 @@
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.energy-hud span {
+  white-space: nowrap;
 }
 .energy-hud b {
   font-size: 18px;
@@ -791,7 +836,7 @@
   bottom: 18px;
   display: grid;
   gap: 6px;
-  max-width: min(420px, calc(100% - 32px));
+  max-width: min(460px, calc(100% - 32px));
   padding: 8px 10px;
   border-radius: 10px;
 }
@@ -885,11 +930,34 @@
 }
 .energy-scoreboard li {
   display: grid;
-  grid-template-columns: 12px 52px 58px 1fr;
+  grid-template-columns: 12px 48px 52px 58px 1fr;
   gap: 6px;
   align-items: center;
   color: #d5dee6;
   font-size: 11px;
+}
+.energy-scoreboard .is-surplus {
+  color: #8fd0b5;
+}
+.energy-scoreboard .is-deficit {
+  color: #e0a36a;
+}
+.energy-plant-tip {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 2px;
+  max-width: 240px;
+  padding: 7px 9px;
+  border: 1px solid rgba(214, 226, 234, 0.16);
+  border-radius: 8px;
+  background: rgba(11, 16, 22, 0.92);
+  color: #e7eef4;
+  font-size: 11px;
+  pointer-events: none;
+}
+.energy-plant-tip span {
+  color: #c5d2dc;
 }
 .energy-scoreboard i {
   width: 12px;

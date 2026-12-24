@@ -147,8 +147,8 @@ export class FlowArcs {
     for (const path of paths) {
       const screen = this.screen.get(path.id);
       if (!screen || screen.total < 8) continue;
-      ctx.strokeStyle = `rgba(168, 196, 214, ${(zoomed ? 0.08 : 0.03) * alpha})`;
-      ctx.lineWidth = zoomed ? 0.7 : 0.4;
+      ctx.strokeStyle = `rgba(126, 168, 188, ${(zoomed ? 0.1 : 0.045) * alpha})`;
+      ctx.lineWidth = zoomed ? 0.8 : 0.45;
       this.stroke(screen.points);
 
       if (!this.reduceMotion && dt > 0) {
@@ -156,7 +156,7 @@ export class FlowArcs {
         for (let i = 0; i < path.particles.length; i += 1) path.particles[i] = (path.particles[i] + step) % 1;
       }
 
-      const trail = Math.min(0.08, (zoomed ? 14 : 16) / screen.total);
+      const trail = Math.min(0.12, (zoomed ? 18 : 22) / screen.total);
       for (const t of path.particles) this.drawParticle(screen, t, trail, alpha, zoomed);
     }
   }
@@ -179,16 +179,20 @@ export class FlowArcs {
     const ctx = this.ctx;
     const head = this.pointAt(path, t);
     const tail = this.pointAt(path, Math.max(0, t - trail));
-    ctx.strokeStyle = `rgba(214, 232, 242, ${0.42 * alpha})`;
-    ctx.lineWidth = zoomed ? 1.05 : 0.7;
+    ctx.save();
+    ctx.shadowColor = `rgba(186, 244, 255, ${0.95 * alpha})`;
+    ctx.shadowBlur = zoomed ? 9 : 7;
+    ctx.strokeStyle = `rgba(214, 248, 255, ${0.78 * alpha})`;
+    ctx.lineWidth = zoomed ? 1.55 : 1.15;
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
     ctx.lineTo(head.x, head.y);
     ctx.stroke();
-    ctx.fillStyle = `rgba(236, 246, 250, ${0.9 * alpha})`;
+    ctx.fillStyle = `rgba(244, 253, 255, ${0.98 * alpha})`;
     ctx.beginPath();
-    ctx.arc(head.x, head.y, zoomed ? 1.15 : 0.85, 0, Math.PI * 2);
+    ctx.arc(head.x, head.y, zoomed ? 1.55 : 1.2, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   private pointAt(path: { points: ScreenPoint[]; lengths: number[]; total: number }, t: number) {

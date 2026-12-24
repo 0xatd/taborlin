@@ -107,7 +107,7 @@ export function historicalPayload(base: EnergyFlowPayload, hour: number, weather
     const solar = localHour < 6.5 || localHour > 19 ? 0.06 : Math.max(0.08, Math.sin(((localHour - 6.5) / 12.5) * Math.PI));
     return reshape(region, weatherDemandScale(hub, hourTemp), price, solar, 1);
   });
-  return summarizePayload(base.source, base.asOf, regions, base.seams);
+  return summarizePayload(base.source, new Date(target).toISOString(), regions, base.seams);
 }
 
 export function simulatePayload(base: EnergyFlowPayload, weather: HubWeather[], sim: SimControls): EnergyFlowPayload {

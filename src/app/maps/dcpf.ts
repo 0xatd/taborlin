@@ -69,7 +69,7 @@ function susceptance(voltage: number, km: number) {
   return ((kv / 230) * (kv / 230)) / Math.max(6, km);
 }
 
-function solarFactor(lon: number, asOf: string) {
+export function solarFactor(lon: number, asOf: string) {
   const date = new Date(asOf);
   const utc = date.getUTCHours() + date.getUTCMinutes() / 60;
   const local = (utc + lon / 15 + 24) % 24;

@@ -99,8 +99,11 @@ test('the directory opens the wind map and the grid map', async (t) => {
   await page.locator('.energy-canvas canvas').waitFor();
   await page.locator('.energy-flow').waitFor();
   await page.getByText('Demand', { exact: true }).waitFor();
-  await page.getByText('Dollar flow', { exact: true }).waitFor();
   await page.getByText('Wholesale', { exact: true }).waitFor();
+  await page.getByText('Retail', { exact: true }).waitFor();
+  await page.locator('.energy-stamp').waitFor();
+  assert.match(await page.locator('.energy-stamp').innerText(), /Live/);
+  await page.locator('.energy-mix').waitFor();
   await page.locator('.energy-badge').waitFor();
   assert.match(await page.locator('.energy-badge').innerText(), /Live EIA|Live ISO|Baseline Snapshot/);
   await page.getByRole('button', { name: 'Control Areas', exact: true }).waitFor();
@@ -123,6 +126,7 @@ test('the directory opens the wind map and the grid map', async (t) => {
   await page.locator('.energy-scoreboard').waitFor();
   assert.match(await page.locator('.energy-scoreboard').innerText(), /GW/);
   assert.match(await page.locator('.energy-scoreboard').innerText(), /\/hr/);
+  assert.match(await page.locator('.energy-scoreboard').innerText(), /[+-]\d/);
   await page.getByRole('button', { name: 'Wholesale Price', exact: true }).click();
   await page.getByRole('button', { name: 'Weather / Temp', exact: true }).click();
   await page.locator('.energy-temp').first().waitFor();
@@ -135,6 +139,8 @@ test('the directory opens the wind map and the grid map', async (t) => {
   await page.locator('.energy-drawer').waitFor();
   assert.match(await page.locator('.energy-drawer').innerText(), /ERCOT/);
   assert.match(await page.locator('.energy-drawer').innerText(), /MW/);
+  assert.match(await page.locator('.energy-drawer').innerText(), /Surplus|Deficit/);
+  assert.match(await page.locator('.energy-drawer').innerText(), /Headroom|Tight|Balanced/);
   assert.match(await page.locator('.energy-drawer').innerText(), /HDD/);
   assert.match(await page.locator('.energy-drawer').innerText(), /Min \$/);
   assert.match(await page.locator('.energy-drawer').innerText(), /Peak \$/);

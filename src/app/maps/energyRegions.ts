@@ -62,11 +62,14 @@ export type EnergyFlowPayload = {
   asOf: string;
   regions: EnergyRegion[];
   seams: EnergySeam[];
-  totals: {
-    demandGw: number;
-    dollarFlowMPerHour: number;
-    avgWholesale: number;
-  };
+    totals: {
+      demandGw: number;
+      dollarFlowMPerHour: number;
+      avgWholesale: number;
+      wholesaleGenMPerHour: number;
+      retailMPerHour: number;
+      fuelMw: FuelMix;
+    };
 };
 
 export const FUEL_ORDER: FuelKey[] = ['gas', 'nuclear', 'wind', 'solar', 'hydro', 'coal', 'storage'];
@@ -475,6 +478,12 @@ export function summarizePayload(source: DataSource, asOf: string, regions: Ener
   }));
   const demandMw = hydrated.reduce((sum, region) => sum + region.demandMw, 0);
   const dollars = hydrated.reduce((sum, region) => sum + region.dollarsPerHour, 0);
+  const wholesaleGen = hydrated.reduce((sum, region) => sum + region.generationMw * region.priceMwh, 0);
+  const retail = hydrated.reduce((sum, region) => sum + region.demandMw * region.retailCents * 10, 0);
+  const fuelMw = emptyFuel();
+  for (const region of hydrated) {
+    for (const key of FUEL_ORDER) fuelMw[key] += region.fuelMw[key] ?? 0;
+  }
   return {
     source,
     asOf,
@@ -484,8 +493,18 @@ export function summarizePayload(source: DataSource, asOf: string, regions: Ener
       demandGw: Math.round((demandMw / 1000) * 10) / 10,
       dollarFlowMPerHour: Math.round((dollars / 1_000_000) * 10) / 10,
       avgWholesale: demandMw ? Math.round((dollars / demandMw) * 10) / 10 : 0,
+      wholesaleGenMPerHour: Math.round((wholesaleGen / 1_000_000) * 10) / 10,
+      retailMPerHour: Math.round((retail / 1_000_000) * 10) / 10,
+      fuelMw,
     },
   };
+}
+
+export function regionBalance(region: EnergyRegion) {
+  const surplusMw = Math.round(region.generationMw - region.demandMw);
+  const share = surplusMw / Math.max(1, region.demandMw);
+  const tightness = share >= 0.04 ? 'Headroom' : share <= -0.04 ? 'Tight' : 'Balanced';
+  return { surplusMw, tightness };
 }
 
 export function baselinePayload(asOf = new Date().toISOString()): EnergyFlowPayload {
