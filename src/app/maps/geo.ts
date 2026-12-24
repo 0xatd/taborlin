@@ -1,8 +1,18 @@
+import polygonClipping, { type MultiPolygon, type Pair, type Polygon, type Ring } from 'polygon-clipping';
+
 export type Coord = [number, number];
 
 type Geometry = {
   type?: string;
   coordinates?: unknown;
+};
+
+export type PoolPolygon = {
+  regionId: string;
+  geometry: {
+    type: 'MultiPolygon';
+    coordinates: MultiPolygon;
+  };
 };
 
 function ringsOf(geometry: Geometry): Coord[][] {
@@ -147,146 +157,133 @@ export type PoolOutlineInput = {
   rank: number;
 };
 
-function fillPolygon(
-  rings: Coord[][],
-  minLon: number,
-  minLat: number,
-  cell: number,
-  cols: number,
-  rows: number,
-  write: (index: number) => void,
-) {
-  const usable = rings.filter((ring) => ring.length > 3);
-  if (!usable.length) return;
-  for (let row = 0; row < rows; row += 1) {
-    const lat = minLat + (row + 0.5) * cell;
-    const hits: number[] = [];
-    for (const ring of usable) {
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-        const [xi, yi] = ring[i];
-        const [xj, yj] = ring[j];
-        if (yi > lat === yj > lat) continue;
-        hits.push(((xj - xi) * (lat - yi)) / (yj - yi + 0.0000001) + xi);
+function asPairRing(ring: Coord[]): Ring | null {
+  const cleaned = ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Pair);
+  return cleaned.length >= 4 ? cleaned : null;
+}
+
+function toClipMultiPolygon(geometry: Geometry): MultiPolygon {
+  return polygonsOf(geometry)
+    .map((polygon) => polygon.map(asPairRing).filter((ring): ring is Ring => Boolean(ring)))
+    .filter((polygon): polygon is Polygon => polygon.length > 0);
+}
+
+function clipUnion(geoms: MultiPolygon[]): MultiPolygon {
+  const usable = geoms.filter((geom) => geom.length);
+  if (!usable.length) return [];
+  try {
+    return polygonClipping.union(usable[0], ...usable.slice(1));
+  } catch {
+    let merged = usable[0];
+    for (const geom of usable.slice(1)) {
+      try {
+        merged = polygonClipping.union(merged, geom);
+      } catch {
+        merged = [...merged, ...geom];
       }
     }
-    hits.sort((a, b) => a - b);
-    for (let h = 0; h + 1 < hits.length; h += 2) {
-      const start = Math.max(0, Math.floor((hits[h] - minLon) / cell));
-      const end = Math.min(cols - 1, Math.ceil((hits[h + 1] - minLon) / cell));
-      for (let col = start; col <= end; col += 1) write(row * cols + col);
-    }
+    return merged;
   }
 }
 
-function outlineEdges(
-  owned: (col: number, row: number) => boolean,
-  minLon: number,
-  minLat: number,
-  cell: number,
-  cols: number,
-  rows: number,
-): Coord[][] {
-  const lines: Coord[][] = [];
-  for (let row = 0; row <= rows; row += 1) {
-    let start = -1;
-    for (let col = 0; col <= cols; col += 1) {
-      const edge = col < cols && owned(col, row) !== owned(col, row - 1);
-      if (edge && start < 0) start = col;
-      if (!edge && start >= 0) {
-        const y = minLat + row * cell;
-        lines.push([
-          [minLon + start * cell, y],
-          [minLon + col * cell, y],
-        ]);
-        start = -1;
+function clipDifference(subject: MultiPolygon, clips: MultiPolygon[]): MultiPolygon {
+  if (!subject.length) return [];
+  const usable = clips.filter((geom) => geom.length);
+  if (!usable.length) return subject;
+  try {
+    return polygonClipping.difference(subject, ...usable);
+  } catch {
+    let next = subject;
+    for (const clip of usable) {
+      try {
+        next = polygonClipping.difference(next, clip);
+      } catch {
+        // Keep the last valid exclusive shape if one clip fails.
       }
     }
+    return next;
   }
-  for (let col = 0; col <= cols; col += 1) {
-    let start = -1;
-    for (let row = 0; row <= rows; row += 1) {
-      const edge = row < rows && owned(col, row) !== owned(col - 1, row);
-      if (edge && start < 0) start = row;
-      if (!edge && start >= 0) {
-        const x = minLon + col * cell;
-        lines.push([
-          [x, minLat + start * cell],
-          [x, minLat + row * cell],
-        ]);
-        start = -1;
-      }
-    }
-  }
-  return lines;
 }
 
-export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.04): Map<string, Coord[][]> {
-  const prepared = items
-    .map((item) => ({
-      ...item,
-      polygons: polygonsOf(item.geometry)
-        .map((polygon) => polygon.filter((ring) => ring.length > 3))
-        .filter((polygon) => polygon.length),
-    }))
-    .filter((item) => item.polygons.length);
-  const outlines = new Map<string, Coord[][]>();
-  if (!prepared.length) return outlines;
-
+function ringInteriorPoint(ring: Ring): Coord | null {
+  if (ring.length < 4) return null;
   let minLon = Infinity;
   let minLat = Infinity;
   let maxLon = -Infinity;
   let maxLat = -Infinity;
-  for (const item of prepared) {
-    for (const polygon of item.polygons) {
-      for (const ring of polygon) {
-        for (const [lon, lat] of ring) {
-          minLon = Math.min(minLon, lon);
-          minLat = Math.min(minLat, lat);
-          maxLon = Math.max(maxLon, lon);
-          maxLat = Math.max(maxLat, lat);
-        }
-      }
+  for (const [lon, lat] of ring) {
+    minLon = Math.min(minLon, lon);
+    minLat = Math.min(minLat, lat);
+    maxLon = Math.max(maxLon, lon);
+    maxLat = Math.max(maxLat, lat);
+  }
+  for (let y = 1; y <= 5; y += 1) {
+    for (let x = 1; x <= 5; x += 1) {
+      const lon = minLon + (x / 6) * (maxLon - minLon);
+      const lat = minLat + (y / 6) * (maxLat - minLat);
+      if (pointInRing(lon, lat, ring as Coord[])) return [lon, lat];
     }
   }
-  minLon -= cell;
-  minLat -= cell;
-  maxLon += cell;
-  maxLat += cell;
-  const cols = Math.max(2, Math.ceil((maxLon - minLon) / cell));
-  const rows = Math.max(2, Math.ceil((maxLat - minLat) / cell));
-  const owner = new Int16Array(cols * rows);
-  const rank = new Uint8Array(cols * rows);
-  const regionIndex = new Map<string, number>();
-  const regionIds: string[] = [];
+  return [ring[0][0], ring[0][1]];
+}
 
-  const indexOf = (regionId: string) => {
-    const existing = regionIndex.get(regionId);
-    if (existing) return existing;
-    const next = regionIds.length + 1;
-    regionIndex.set(regionId, next);
-    regionIds.push(regionId);
-    return next;
-  };
+function fillUnclaimedHoles(exclusive: Map<string, MultiPolygon>) {
+  for (const [regionId, geometry] of exclusive) {
+    exclusive.set(
+      regionId,
+      geometry.map((polygon) => {
+        const [outer, ...holes] = polygon;
+        if (!outer) return polygon;
+        const kept = holes.filter((hole) => {
+          const point = ringInteriorPoint(hole);
+          if (!point) return false;
+          return [...exclusive.entries()].some(
+            ([id, other]) => id !== regionId && other.some((part) => {
+              const [partOuter, ...partHoles] = part;
+              if (!partOuter || !pointInRing(point[0], point[1], partOuter as Coord[])) return false;
+              return !partHoles.some((partHole) => pointInRing(point[0], point[1], partHole as Coord[]));
+            }),
+          );
+        });
+        return [outer, ...kept];
+      }),
+    );
+  }
+}
 
-  for (const item of prepared) {
-    const id = indexOf(item.regionId);
-    const itemRank = Math.max(1, Math.min(255, Math.round(item.rank)));
-    for (const polygon of item.polygons) {
-      fillPolygon(polygon, minLon, minLat, cell, cols, rows, (index) => {
-        if (itemRank > rank[index] || (itemRank === rank[index] && owner[index] === 0)) {
-          owner[index] = id;
-          rank[index] = itemRank;
-        }
-      });
-    }
+export function exclusivePoolPolygons(items: PoolOutlineInput[]): PoolPolygon[] {
+  const grouped = new Map<string, { rank: number; geoms: MultiPolygon[] }>();
+  for (const item of items) {
+    const geom = toClipMultiPolygon(item.geometry);
+    if (!geom.length) continue;
+    const current = grouped.get(item.regionId) ?? { rank: item.rank, geoms: [] };
+    current.rank = Math.max(current.rank, item.rank);
+    current.geoms.push(geom);
+    grouped.set(item.regionId, current);
   }
 
-  for (const regionId of regionIds) {
-    const id = regionIndex.get(regionId) ?? 0;
-    const at = (col: number, row: number) => col >= 0 && row >= 0 && col < cols && row < rows && owner[row * cols + col] === id;
-    outlines.set(regionId, outlineEdges(at, minLon, minLat, cell, cols, rows));
+  const unions = new Map<string, MultiPolygon>();
+  for (const [regionId, group] of grouped) {
+    unions.set(regionId, clipUnion(group.geoms));
   }
-  return outlines;
+
+  const order = [...grouped.entries()].sort((a, b) => b[1].rank - a[1].rank);
+  const claimed: MultiPolygon[] = [];
+  const exclusive = new Map<string, MultiPolygon>();
+  for (const [regionId] of order) {
+    const exclusiveGeom = clipDifference(unions.get(regionId) ?? [], claimed);
+    exclusive.set(regionId, exclusiveGeom);
+    if (exclusiveGeom.length) claimed.push(exclusiveGeom);
+  }
+
+  fillUnclaimedHoles(exclusive);
+
+  return [...exclusive.entries()]
+    .filter(([, geometry]) => geometry.length)
+    .map(([regionId, coordinates]) => ({
+      regionId,
+      geometry: { type: 'MultiPolygon' as const, coordinates },
+    }));
 }
 
 export function curve(from: Coord, to: Coord, bend = 0.18, steps = 10): Coord[] {
