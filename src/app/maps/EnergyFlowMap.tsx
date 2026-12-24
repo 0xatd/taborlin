@@ -92,8 +92,9 @@ type MapApi = {
   setPaintProperty: (id: string, name: string, value: unknown) => void;
   setFeatureState: (feature: { source: string; id: string | number }, state: Record<string, unknown>) => void;
   on: (event: string, layerOrHandler: string | ((event: MapEvent) => void), handler?: (event: MapEvent) => void) => void;
-  off: (event: string, handler: (event: MapEvent) => void) => void;
+  off: (event: string, layerOrHandler: string | ((event: MapEvent) => void), handler?: (event: MapEvent) => void) => void;
   getCanvas: () => HTMLCanvasElement;
+  isMoving: () => boolean;
   queryRenderedFeatures: (
     point: { x: number; y: number },
     options?: { layers?: string[] },
@@ -242,14 +243,29 @@ function orientTowardLoad(coords: Coord[], plants: PlantPoint[]) {
   return nearest(start) < nearest(end) ? [...coords].reverse() : coords;
 }
 
-function solveMapFlows(
-  lines: FeatureCollection,
-  plants: PlantPoint[],
-  utilityAreas: FeatureCollection,
-  payload: EnergyFlowPayload,
-  feeders?: FeatureCollection | null,
-) {
-  const lineInputs = [...lineInputsOf(lines), ...(feeders ? lineInputsOf(feeders) : [])];
+const lineInputCache = new WeakMap<FeatureCollection, ReturnType<typeof lineInputsOf>>();
+const pipelineInputCache = new WeakMap<FeatureCollection, ReturnType<typeof pipelineInputsOf>>();
+
+function cachedPipelineInputs(collection: FeatureCollection) {
+  const hit = pipelineInputCache.get(collection);
+  if (hit) return hit;
+  const next = pipelineInputsOf(collection);
+  pipelineInputCache.set(collection, next);
+  return next;
+}
+const loadCache = new WeakMap<FeatureCollection, { id: string; lon: number; lat: number; weight: number; regionId: RegionId }[]>();
+
+function cachedLineInputs(collection: FeatureCollection) {
+  const hit = lineInputCache.get(collection);
+  if (hit) return hit;
+  const next = lineInputsOf(collection);
+  lineInputCache.set(collection, next);
+  return next;
+}
+
+function cachedLoads(utilityAreas: FeatureCollection) {
+  const hit = loadCache.get(utilityAreas);
+  if (hit) return hit;
   const loads = utilityAreas.features
     .map((feature) => {
       const point = geometryCentroid(feature.geometry);
@@ -263,10 +279,22 @@ function solveMapFlows(
       };
     })
     .filter((load): load is NonNullable<typeof load> => Boolean(load));
+  loadCache.set(utilityAreas, loads);
+  return loads;
+}
+
+function solveMapFlows(
+  lines: FeatureCollection,
+  plants: PlantPoint[],
+  utilityAreas: FeatureCollection,
+  payload: EnergyFlowPayload,
+  feeders?: FeatureCollection | null,
+) {
+  const lineInputs = [...cachedLineInputs(lines), ...(feeders ? cachedLineInputs(feeders) : [])];
   return solveDcPowerFlow({
     lines: lineInputs,
     plants,
-    loads,
+    loads: cachedLoads(utilityAreas),
     regions: payload.regions,
     asOf: payload.asOf,
   });
@@ -321,6 +349,20 @@ export function EnergyFlowMap() {
   const flowRef = useRef<FlowArcs | null>(null);
   const hoverRef = useRef<{ source: string; id: string | number } | null>(null);
   const restoredView = useRef(false);
+  const labelNodes = useRef(new Map<string, HTMLButtonElement>());
+  const tempNodes = useRef(new Map<string, HTMLDivElement>());
+  const zoomBand = useRef(3.4);
+  const clearHover = () => {
+    const map = mapRef.current;
+    if (!map || !hoverRef.current) return;
+    try {
+      map.setFeatureState(hoverRef.current, { hover: false });
+    } catch {
+      // Source may have been replaced while the pointer was leaving.
+    }
+    hoverRef.current = null;
+    map.getCanvas().style.cursor = '';
+  };
   const [payload, setPayload] = useState<EnergyFlowPayload>(() => baselinePayload());
   const [areas, setAreas] = useState<FeatureCollection | null>(null);
   const [utilities, setUtilities] = useState<FeatureCollection | null>(null);
@@ -746,10 +788,26 @@ export function EnergyFlowMap() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const canvas = map.getCanvas();
+    const release = () => clearHover();
+    canvas.addEventListener('mouseleave', release);
+    map.on('mouseout', release);
+    map.on('movestart', release);
+    return () => {
+      canvas.removeEventListener('mouseleave', release);
+      map.off('mouseout', release);
+      map.off('movestart', release);
+    };
+  }, [mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady || !controlAreas) return;
     const source = map.getSource('control-areas');
     if (source) {
       source.setData(controlAreas);
+      clearHover();
     } else {
       map.addSource('control-areas', { type: 'geojson', data: controlAreas, promoteId: 'OBJECTID_1' });
       map.addLayer({
@@ -758,7 +816,7 @@ export function EnergyFlowMap() {
         source: 'control-areas',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': 0.22,
+          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.28, 0.22],
         },
       });
       map.addLayer({
@@ -771,21 +829,22 @@ export function EnergyFlowMap() {
           'line-opacity': 0.28,
         },
       });
-      const clearHover = () => {
-        if (!hoverRef.current) return;
-        map.setFeatureState(hoverRef.current, { hover: false });
-        hoverRef.current = null;
-      };
       map.on('mousemove', 'control-fill', (event) => {
+        if (map.isMoving()) {
+          clearHover();
+          return;
+        }
         const feature = event.features?.[0];
-        if (feature?.id === undefined) return;
+        if (feature?.id === undefined) {
+          clearHover();
+          return;
+        }
         map.getCanvas().style.cursor = 'pointer';
-        if (hoverRef.current?.source === 'control-areas' && hoverRef.current.id !== feature.id) clearHover();
+        if (hoverRef.current && (hoverRef.current.source !== 'control-areas' || hoverRef.current.id !== feature.id)) clearHover();
         hoverRef.current = { source: 'control-areas', id: feature.id };
         map.setFeatureState(hoverRef.current, { hover: true });
       });
       map.on('mouseleave', 'control-fill', () => {
-        map.getCanvas().style.cursor = '';
         clearHover();
       });
       map.on('click', 'control-fill', (event) => {
@@ -832,6 +891,7 @@ export function EnergyFlowMap() {
     const source = map.getSource('utilities');
     if (source) {
       source.setData(utilityAreas);
+      clearHover();
     } else {
       map.addSource('utilities', { type: 'geojson', data: utilityAreas, promoteId: 'OBJECTID_1' });
       map.addLayer(
@@ -857,17 +917,22 @@ export function EnergyFlowMap() {
         },
       });
       map.on('mousemove', 'utility-fill', (event) => {
+        if (map.isMoving()) {
+          clearHover();
+          return;
+        }
         const feature = event.features?.[0];
-        if (feature?.id === undefined) return;
+        if (feature?.id === undefined) {
+          clearHover();
+          return;
+        }
         map.getCanvas().style.cursor = 'pointer';
-        if (hoverRef.current) map.setFeatureState(hoverRef.current, { hover: false });
+        if (hoverRef.current && (hoverRef.current.source !== 'utilities' || hoverRef.current.id !== feature.id)) clearHover();
         hoverRef.current = { source: 'utilities', id: feature.id };
         map.setFeatureState(hoverRef.current, { hover: true });
       });
       map.on('mouseleave', 'utility-fill', () => {
-        map.getCanvas().style.cursor = '';
-        if (hoverRef.current) map.setFeatureState(hoverRef.current, { hover: false });
-        hoverRef.current = null;
+        clearHover();
       });
       map.on('click', 'utility-fill', (event) => {
         if (event.point) {
@@ -905,7 +970,12 @@ export function EnergyFlowMap() {
       map.setPaintProperty(
         'control-fill',
         'fill-opacity',
-        wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.05,
+        [
+          'case',
+          ['boolean', ['feature-state', 'hover'], false],
+          wireColor === 'retail' || wireColor === 'markup' ? 0.34 : layers.price || wireColor === 'wholesale' ? 0.24 : 0.12,
+          wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.05,
+        ],
       );
     }
     if (map.getLayer('control-line')) {
@@ -1002,7 +1072,7 @@ export function EnergyFlowMap() {
       const east = bounds.getEast() + 0.4;
       const north = bounds.getNorth() + 0.4;
       const solved = new Map(dcFlows.map((branch) => [branch.id, branch]));
-      const source = [...(lines ? lineInputsOf(lines) : []), ...(zoom >= 5.15 && feeders ? lineInputsOf(feeders) : [])];
+      const source = [...(lines ? cachedLineInputs(lines) : []), ...(zoom >= 5.15 && feeders ? cachedLineInputs(feeders) : [])];
       const paths = source
         .filter((line) => {
           if (zoom < 5.15 && line.voltage < 230) return false;
@@ -1115,7 +1185,7 @@ export function EnergyFlowMap() {
     if (!flow) return;
     const gasPlants = plants.filter((plant) => plant.fuel === 'gas');
     const paths = pipelines
-      ? pipelineInputsOf(pipelines).map((line) => ({
+      ? cachedPipelineInputs(pipelines).map((line) => ({
           ...line,
           coords: orientTowardLoad(line.coords, gasPlants),
           kind: 'gas' as const,
@@ -1235,6 +1305,7 @@ export function EnergyFlowMap() {
         if (id) setSelected({ kind: 'plant', id });
       });
       map.on('mousemove', 'plant-hit', (event) => {
+        if (map.isMoving()) return;
         const id = String(event.features?.[0]?.properties?.id ?? '');
         if (!id || !event.point) return;
         map.getCanvas().style.cursor = 'pointer';
@@ -1352,8 +1423,8 @@ export function EnergyFlowMap() {
     flow.setGasVisible(layers.gas);
     flow.start();
 
-    const placeLabels = () => {
-      const next = viewPayload.regions
+    const labelModel = () =>
+      viewPayload.regions
         .filter((region) => MAJOR_REGIONS.includes(region.id) || region.id === 'west')
         .map((region) => {
           const point = centroids.get(region.id) ?? [region.lon, region.lat];
@@ -1371,33 +1442,46 @@ export function EnergyFlowMap() {
             cadence: region.priceCadence,
           };
         });
-      setLabels(next);
-      setTempLabels(
-        next.map((label) => ({
-          id: label.id,
-          x: label.x,
-          y: label.y + 16,
-        })),
-      );
-      setZoom(map.getZoom());
+    const paintLabels = (commit: boolean) => {
+      const next = labelModel();
+      for (const label of next) {
+        const node = labelNodes.current.get(label.id);
+        if (node) {
+          node.style.left = label.x + 'px';
+          node.style.top = label.y + 'px';
+        }
+        const temp = tempNodes.current.get(label.id);
+        if (temp) {
+          temp.style.left = label.x + 'px';
+          temp.style.top = label.y + 16 + 'px';
+        }
+      }
       flow.setZoom(map.getZoom());
-      flow.resize();
+      flow.project();
+      if (!commit) return;
+      setLabels(next);
+      setTempLabels(next.map((label) => ({ id: label.id, x: label.x, y: label.y + 16 })));
+      const nextZoom = map.getZoom();
+      const crossed =
+        zoomBand.current < 4.05 !== nextZoom < 4.05 ||
+        zoomBand.current < 4.6 !== nextZoom < 4.6 ||
+        zoomBand.current < 5.15 !== nextZoom < 5.15;
+      zoomBand.current = nextZoom;
+      if (crossed || Math.abs(nextZoom - zoom) > 0.001) setZoom(nextZoom);
     };
-    placeLabels();
-    const onMove = () => {
-      flow.resize();
-      placeLabels();
-    };
+    paintLabels(true);
+    const onMove = () => paintLabels(false);
+    const onMoveEnd = () => paintLabels(true);
     map.on('move', onMove);
     map.on('zoom', onMove);
-    map.on('moveend', onMove);
+    map.on('moveend', onMoveEnd);
     return () => {
       flow.stop();
       map.off('move', onMove);
       map.off('zoom', onMove);
-      map.off('moveend', onMove);
+      map.off('moveend', onMoveEnd);
     };
-  }, [centroids, layers.flows, layers.gas, mapReady, viewPayload.regions, viewPayload.seams]);
+  }, [centroids, layers.flows, layers.gas, mapReady, viewPayload.regions, viewPayload.seams, zoom]);
 
   const selectedRegion = selected?.kind === 'region' ? regionById(viewPayload, selected.id) : null;
   const selectedUtility =
@@ -1647,6 +1731,10 @@ export function EnergyFlowMap() {
           <button
             key={label.id}
             type="button"
+            ref={(node) => {
+              if (node) labelNodes.current.set(label.id, node);
+              else labelNodes.current.delete(label.id);
+            }}
             className={'energy-label' + (selected?.kind === 'region' && selected.id === label.id ? ' is-active' : '')}
             style={{ left: label.x, top: label.y }}
             title={
@@ -1809,7 +1897,15 @@ export function EnergyFlowMap() {
             const hdd = Math.max(0, 65 - shown);
             const cdd = Math.max(0, shown - 65);
             return (
-              <div key={'temp-' + label.id} className="energy-temp" style={{ left: label.x, top: label.y }}>
+              <div
+                key={'temp-' + label.id}
+                ref={(node) => {
+                  if (node) tempNodes.current.set(label.id, node);
+                  else tempNodes.current.delete(label.id);
+                }}
+                className="energy-temp"
+                style={{ left: label.x, top: label.y }}
+              >
                 {Math.round(shown)}° · HDD {hdd.toFixed(0)} · CDD {cdd.toFixed(0)}
               </div>
             );

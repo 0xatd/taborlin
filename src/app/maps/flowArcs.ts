@@ -4,8 +4,6 @@ type Projector = {
   project: (lngLat: [number, number]) => { x: number; y: number };
 };
 
-type ScreenPoint = { x: number; y: number };
-
 export type FlowPath = {
   id: string;
   coords: Coord[];
@@ -17,16 +15,31 @@ export type FlowPath = {
   kind?: 'grid' | 'gas';
 };
 
-type PathDraw = FlowPath & {
-  particles: number[];
+type PackedPath = {
+  id: string;
+  lonlat: Float32Array;
+  screen: Float32Array;
+  lengths: Float32Array;
+  particles: Float32Array;
+  pointCount: number;
+  total: number;
+  mw: number;
+  voltage: number;
+  wholesale: [number, number, number] | null;
+  retail: [number, number, number] | null;
+  excess: boolean;
+  kind: 'grid' | 'gas';
+  visible: boolean;
 };
 
+const MIN_SEGMENT_PX = 3;
+const VIEW_PAD = 36;
+
 function particleCount(mw: number, zoomed: boolean, kind: 'grid' | 'gas') {
-  if (kind === 'gas') return zoomed ? 2 : 1;
+  if (kind === 'gas') return 1;
   const mag = Math.abs(mw);
-  const base = 1;
-  const cap = zoomed ? 3 : 4;
-  return Math.max(base, Math.min(cap, Math.round(base + Math.sqrt(Math.max(mag, 8)) * 0.08)));
+  const cap = zoomed ? 2 : 2;
+  return Math.max(1, Math.min(cap, Math.round(1 + Math.sqrt(Math.max(mag, 8)) * 0.04)));
 }
 
 function particleSpeed(mw: number, kind: 'grid' | 'gas') {
@@ -43,13 +56,21 @@ function mixRgb(a: [number, number, number], b: [number, number, number], t: num
   ];
 }
 
+function packCoords(coords: Coord[]) {
+  const lonlat = new Float32Array(coords.length * 2);
+  for (let i = 0; i < coords.length; i += 1) {
+    lonlat[i * 2] = coords[i][0];
+    lonlat[i * 2 + 1] = coords[i][1];
+  }
+  return lonlat;
+}
+
 export class FlowArcs {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private map: Projector;
-  private lines: PathDraw[] = [];
-  private gas: PathDraw[] = [];
-  private screen = new Map<string, { points: ScreenPoint[]; lengths: number[]; total: number }>();
+  private lines: PackedPath[] = [];
+  private gas: PackedPath[] = [];
   private frame = 0;
   private running = false;
   private visible = true;
@@ -60,11 +81,11 @@ export class FlowArcs {
   private dpr = 1;
   private last = 0;
   private zoom = 3.4;
-  private dirty = true;
   private pulse = 0;
+  private projected = false;
 
   constructor(canvas: HTMLCanvasElement, map: Projector) {
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
     if (!ctx) throw new Error('Canvas unavailable');
     this.canvas = canvas;
     this.ctx = ctx;
@@ -74,12 +95,12 @@ export class FlowArcs {
 
   setLines(lines: FlowPath[]) {
     this.lines = this.hydrate(lines, this.lines, 'grid');
-    this.dirty = true;
+    this.projected = false;
   }
 
   setGas(lines: FlowPath[]) {
     this.gas = this.hydrate(lines, this.gas, 'gas');
-    this.dirty = true;
+    this.projected = false;
   }
 
   setZoom(zoom: number) {
@@ -94,19 +115,26 @@ export class FlowArcs {
     this.gasVisible = visible;
   }
 
+  project() {
+    this.projectAll();
+  }
+
   resize() {
     const parent = this.canvas.parentElement;
     const width = parent?.clientWidth || this.canvas.clientWidth || 1;
     const height = parent?.clientHeight || this.canvas.clientHeight || 1;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (width === this.width && height === this.height && dpr === this.dpr) {
+      this.projected = false;
+      return;
+    }
     this.width = width;
     this.height = height;
     this.dpr = dpr;
     this.canvas.width = Math.max(1, Math.round(width * dpr));
     this.canvas.height = Math.max(1, Math.round(height * dpr));
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.dirty = true;
-    this.draw(0);
+    this.projected = false;
   }
 
   start() {
@@ -128,42 +156,89 @@ export class FlowArcs {
     cancelAnimationFrame(this.frame);
   }
 
-  private hydrate(next: FlowPath[], previous: PathDraw[], kind: 'grid' | 'gas') {
+  private hydrate(next: FlowPath[], previous: PackedPath[], kind: 'grid' | 'gas') {
     const kept = new Map(previous.map((item) => [item.id, item.particles]));
     return next
       .filter((item) => item.coords.length > 1)
       .map((item) => {
         const count = particleCount(item.mw, this.zoom >= 4.8, kind);
         const prior = kept.get(item.id);
+        const particles =
+          prior && prior.length === count
+            ? prior
+            : Float32Array.from({ length: count }, (_, index) => (index + 0.2) / count);
+        const lonlat = packCoords(item.coords);
         return {
-          ...item,
+          id: item.id,
+          lonlat,
+          screen: new Float32Array(lonlat.length),
+          lengths: new Float32Array(item.coords.length),
+          particles,
+          pointCount: item.coords.length,
+          total: 0,
+          mw: item.mw,
+          voltage: item.voltage ?? 345,
+          wholesale: item.wholesale ?? null,
+          retail: item.retail ?? null,
+          excess: Boolean(item.excess),
           kind,
-          particles: prior && prior.length === count ? prior : Array.from({ length: count }, (_, index) => (index + 0.2) / count),
+          visible: true,
         };
       });
   }
 
   private projectAll() {
-    if (!this.dirty) return;
-    this.screen.clear();
+    const width = this.width;
+    const height = this.height;
     for (const path of [...this.gas, ...this.lines]) {
-      const points = path.coords.map((coord) => this.map.project(coord));
-      const lengths = [0];
-      let total = 0;
-      for (let i = 1; i < points.length; i += 1) {
-        total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-        lengths.push(total);
-      }
-      this.screen.set(path.id, { points, lengths, total });
+      this.projectPath(path, width, height);
     }
-    this.dirty = false;
+    this.projected = true;
+  }
+
+  private projectPath(path: PackedPath, width: number, height: number) {
+    const sourceCount = path.lonlat.length / 2;
+    let kept = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < sourceCount; i += 1) {
+      const point = this.map.project([path.lonlat[i * 2], path.lonlat[i * 2 + 1]]);
+      const isEdge = i === 0 || i === sourceCount - 1;
+      if (!isEdge && kept > 0) {
+        const dx = point.x - lastX;
+        const dy = point.y - lastY;
+        if (dx * dx + dy * dy < MIN_SEGMENT_PX * MIN_SEGMENT_PX) continue;
+      }
+      path.screen[kept * 2] = point.x;
+      path.screen[kept * 2 + 1] = point.y;
+      lastX = point.x;
+      lastY = point.y;
+      kept += 1;
+      if (point.x < minX) minX = point.x;
+      if (point.y < minY) minY = point.y;
+      if (point.x > maxX) maxX = point.x;
+      if (point.y > maxY) maxY = point.y;
+    }
+    path.pointCount = kept;
+    path.visible = kept > 1 && maxX >= -VIEW_PAD && maxY >= -VIEW_PAD && minX <= width + VIEW_PAD && minY <= height + VIEW_PAD;
+    let total = 0;
+    path.lengths[0] = 0;
+    for (let i = 1; i < kept; i += 1) {
+      total += Math.hypot(path.screen[i * 2] - path.screen[(i - 1) * 2], path.screen[i * 2 + 1] - path.screen[(i - 1) * 2 + 1]);
+      path.lengths[i] = total;
+    }
+    path.total = total;
   }
 
   private draw(dt: number) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
-    this.projectAll();
+    if (!this.projected) this.projectAll();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -171,46 +246,42 @@ export class FlowArcs {
     if (this.visible) this.drawField(this.lines, dt, 1, this.zoom >= 4.8, 'grid');
   }
 
-  private drawField(paths: PathDraw[], dt: number, alpha: number, zoomed: boolean, kind: 'grid' | 'gas') {
+  private drawField(paths: PackedPath[], dt: number, alpha: number, zoomed: boolean, kind: 'grid' | 'gas') {
     const ctx = this.ctx;
+    ctx.beginPath();
+    if (kind === 'gas') {
+      ctx.strokeStyle = `rgba(180, 122, 48, ${0.08 * alpha})`;
+      ctx.lineWidth = zoomed ? 0.7 : 0.4;
+    } else {
+      ctx.strokeStyle = `rgba(126, 168, 188, ${(zoomed ? 0.1 : 0.045) * alpha})`;
+      ctx.lineWidth = zoomed ? 0.8 : 0.45;
+    }
     for (const path of paths) {
-      const screen = this.screen.get(path.id);
-      if (!screen || screen.total < 8) continue;
-      if (kind === 'gas') {
-        ctx.strokeStyle = `rgba(180, 122, 48, ${0.08 * alpha})`;
-        ctx.lineWidth = zoomed ? 0.7 : 0.4;
-      } else {
-        ctx.strokeStyle = `rgba(126, 168, 188, ${(zoomed ? 0.1 : 0.045) * alpha})`;
-        ctx.lineWidth = zoomed ? 0.8 : 0.45;
-      }
-      this.stroke(screen.points);
+      if (!path.visible || path.total < 8) continue;
+      ctx.moveTo(path.screen[0], path.screen[1]);
+      for (let i = 1; i < path.pointCount; i += 1) ctx.lineTo(path.screen[i * 2], path.screen[i * 2 + 1]);
+    }
+    ctx.stroke();
 
+    for (const path of paths) {
+      if (!path.visible || path.total < 8) continue;
       if (!this.reduceMotion && dt > 0) {
         const step = particleSpeed(path.mw, kind) * dt;
         for (let i = 0; i < path.particles.length; i += 1) path.particles[i] = (path.particles[i] + step) % 1;
       }
-
-      const trail = Math.min(kind === 'gas' ? 0.1 : 0.12, (zoomed ? 18 : 22) / screen.total);
-      for (const t of path.particles) this.drawParticle(path, screen, t, trail, alpha, zoomed, kind);
+      const trail = Math.min(kind === 'gas' ? 0.1 : 0.12, (zoomed ? 18 : 22) / path.total);
+      for (let i = 0; i < path.particles.length; i += 1) this.drawParticle(path, path.particles[i], trail, alpha, zoomed, kind);
     }
   }
 
-  private stroke(points: ScreenPoint[]) {
-    const ctx = this.ctx;
-    ctx.beginPath();
-    ctx.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i += 1) ctx.lineTo(points[i].x, points[i].y);
-    ctx.stroke();
-  }
-
-  private pathColor(path: PathDraw, t: number, kind: 'grid' | 'gas'): [number, number, number] {
+  private pathColor(path: PackedPath, t: number, kind: 'grid' | 'gas'): [number, number, number] {
     if (kind === 'gas') return [214, 154, 72];
     if (path.excess) {
       const wave = 0.5 + 0.5 * Math.sin(this.pulse / 420);
       return mixRgb([110, 206, 220], [168, 142, 196], wave);
     }
     if (path.wholesale && path.retail) {
-      const feeder = (path.voltage ?? 345) < 230;
+      const feeder = path.voltage < 230;
       const shift = feeder ? Math.max(0, (t - 0.18) / 0.82) : Math.max(0, (t - 0.55) / 0.45) * 0.72;
       return mixRgb(path.wholesale, path.retail, shift);
     }
@@ -218,24 +289,18 @@ export class FlowArcs {
     return [214, 248, 255];
   }
 
-  private drawParticle(
-    path: PathDraw,
-    screen: { points: ScreenPoint[]; lengths: number[]; total: number },
-    t: number,
-    trail: number,
-    alpha: number,
-    zoomed: boolean,
-    kind: 'grid' | 'gas',
-  ) {
+  private drawParticle(path: PackedPath, t: number, trail: number, alpha: number, zoomed: boolean, kind: 'grid' | 'gas') {
     const ctx = this.ctx;
-    const head = this.pointAt(screen, t);
-    const tail = this.pointAt(screen, Math.max(0, t - trail));
+    const head = this.pointAt(path, t);
+    const tail = this.pointAt(path, Math.max(0, t - trail));
     const [r, g, b] = this.pathColor(path, t, kind);
-    const glow = path.excess ? 0.72 : kind === 'gas' ? 0.42 : 0.78;
-    ctx.save();
-    ctx.shadowColor = `rgba(${r}, ${g}, ${b}, ${glow * alpha})`;
-    ctx.shadowBlur = path.excess ? (zoomed ? 10 : 8) : kind === 'gas' ? 5 : zoomed ? 9 : 7;
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(kind === 'gas' ? 0.62 : 0.78) * alpha})`;
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(kind === 'gas' ? 0.28 : 0.32) * alpha})`;
+    ctx.lineWidth = kind === 'gas' ? 2.4 : zoomed ? 3.1 : 2.5;
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${(kind === 'gas' ? 0.62 : 0.82) * alpha})`;
     ctx.lineWidth = kind === 'gas' ? (zoomed ? 1.15 : 0.9) : zoomed ? 1.55 : 1.15;
     ctx.beginPath();
     ctx.moveTo(tail.x, tail.y);
@@ -245,20 +310,27 @@ export class FlowArcs {
     ctx.beginPath();
     ctx.arc(head.x, head.y, kind === 'gas' ? 1.05 : zoomed ? 1.55 : 1.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
-  private pointAt(path: { points: ScreenPoint[]; lengths: number[]; total: number }, t: number) {
+  private pointAt(path: PackedPath, t: number) {
     const target = Math.max(0, Math.min(1, t)) * path.total;
-    let i = 1;
-    while (i < path.lengths.length && path.lengths[i] < target) i += 1;
-    const start = path.points[i - 1];
-    const end = path.points[i] ?? start;
+    let lo = 1;
+    let hi = path.pointCount - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (path.lengths[mid] < target) lo = mid + 1;
+      else hi = mid;
+    }
+    const i = Math.max(1, lo);
+    const startX = path.screen[(i - 1) * 2];
+    const startY = path.screen[(i - 1) * 2 + 1];
+    const endX = path.screen[i * 2] ?? startX;
+    const endY = path.screen[i * 2 + 1] ?? startY;
     const span = Math.max(0.0001, path.lengths[i] - path.lengths[i - 1]);
     const local = (target - path.lengths[i - 1]) / span;
     return {
-      x: start.x + (end.x - start.x) * local,
-      y: start.y + (end.y - start.y) * local,
+      x: startX + (endX - startX) * local,
+      y: startY + (endY - startY) * local,
     };
   }
 }
