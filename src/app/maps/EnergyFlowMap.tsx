@@ -166,15 +166,19 @@ export function EnergyFlowMap() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch('/api/energy-flow', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Energy flow unavailable');
-        const data = (await response.json()) as EnergyFlowPayload;
-        if (!controller.signal.aborted && data.regions?.length) setPayload(data);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setPayload(baselinePayload());
-      });
+    const loadFlow = () => {
+      fetch('/api/energy-flow', { signal: controller.signal })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Energy flow unavailable');
+          const data = (await response.json()) as EnergyFlowPayload;
+          if (!controller.signal.aborted && data.regions?.length) setPayload(data);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setPayload((current) => (current.regions.length ? current : baselinePayload()));
+        });
+    };
+    loadFlow();
+    const refresh = window.setInterval(loadFlow, 8 * 60 * 1000);
     fetch('/api/grid/control-areas', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('Control areas unavailable');
@@ -207,7 +211,10 @@ export function EnergyFlowMap() {
       .catch(() => {
         if (!controller.signal.aborted) setPlants([]);
       });
-    return () => controller.abort();
+    return () => {
+      window.clearInterval(refresh);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {

@@ -138,26 +138,39 @@ function addSeam(seams: Map<string, EnergySeam>, from: RegionId, to: RegionId, m
   else seams.set(id, { id, from: signedFrom, to: signedTo, mw: amount });
 }
 
-async function fetchEia(apiKey: string) {
-  const start = new Date(Date.now() - 6 * 3_600_000);
-  const stamp =
+function replaceSeam(seams: Map<string, EnergySeam>, from: RegionId, to: RegionId, mw: number) {
+  for (const [id, seam] of seams) {
+    if ((seam.from === from && seam.to === to) || (seam.from === to && seam.to === from)) seams.delete(id);
+  }
+  addSeam(seams, from, to, mw);
+}
+
+function eiaStamp(hoursAgo: number) {
+  const start = new Date(Date.now() - hoursAgo * 3_600_000);
+  return (
     start.getUTCFullYear() +
     '-' +
     String(start.getUTCMonth() + 1).padStart(2, '0') +
     '-' +
     String(start.getUTCDate()).padStart(2, '0') +
     'T' +
-    String(start.getUTCHours()).padStart(2, '0');
-  const common = 'api_key=' + encodeURIComponent(apiKey) + '&frequency=hourly&data[0]=value&start=' + stamp + '&sort[0][column]=period&sort[0][direction]=desc&length=5000';
+    String(start.getUTCHours()).padStart(2, '0')
+  );
+}
+
+async function fetchEia(apiKey: string) {
+  const key = 'api_key=' + encodeURIComponent(apiKey) + '&frequency=hourly&data[0]=value&sort[0][column]=period&sort[0][direction]=desc&length=5000';
+  const demandQuery = key + '&start=' + eiaStamp(12);
+  const laggedQuery = key + '&start=' + eiaStamp(72);
   const [regionBody, fuelBody, interchangeBody] = await Promise.all([
     fetchJson<{ response?: { data?: Array<Record<string, string | number | null>> } }>(
-      'https://api.eia.gov/v2/electricity/rto/region-data/data/?' + common + '&facets[type][]=D&facets[type][]=NG&facets[type][]=TI',
+      'https://api.eia.gov/v2/electricity/rto/region-data/data/?' + demandQuery + '&facets[type][]=D&facets[type][]=NG&facets[type][]=TI',
     ),
     fetchJson<{ response?: { data?: Array<Record<string, string | number | null>> } }>(
-      'https://api.eia.gov/v2/electricity/rto/fuel-type-data/data/?' + common,
+      'https://api.eia.gov/v2/electricity/rto/fuel-type-data/data/?' + laggedQuery,
     ),
     fetchJson<{ response?: { data?: Array<Record<string, string | number | null>> } }>(
-      'https://api.eia.gov/v2/electricity/rto/interchange-data/data/?' + common,
+      'https://api.eia.gov/v2/electricity/rto/interchange-data/data/?' + laggedQuery,
     ),
   ]);
 
@@ -337,8 +350,8 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
       if (name.includes('OH - NY') || name.includes('PJM')) pjm += flow;
       if (name.includes('NE - NY') || name.includes('NPX')) ne += flow;
     }
-    if (Math.abs(pjm) >= 40) addSeam(seams, 'pjm', 'nyiso', pjm);
-    if (Math.abs(ne) >= 40) addSeam(seams, 'nyiso', 'isone', -ne);
+    if (Math.abs(pjm) >= 40) replaceSeam(seams, 'pjm', 'nyiso', pjm);
+    if (Math.abs(ne) >= 40) replaceSeam(seams, 'nyiso', 'isone', -ne);
     if (nyiso) nyiso.interchangeMw = Math.round(pjm + ne);
     hits += 1;
   }
@@ -488,7 +501,7 @@ function applyEia(
     const fuel = live.fuels.get(region.id);
     if (demand && demand > 200) region.demandMw = Math.round(demand);
     if (generation && generation > 200) region.generationMw = Math.round(generation);
-    if (interchange != null && Number.isFinite(interchange)) region.interchangeMw = Math.round(interchange);
+    if (interchange != null && Number.isFinite(interchange)) region.interchangeMw = Math.round(-interchange);
     if (fuel && fuelTotal(fuel) > 200) applyFuel(region, fuel);
     if (region.id === 'ercot') region.interchangeMw = 0;
   }
