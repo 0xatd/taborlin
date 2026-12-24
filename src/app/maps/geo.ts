@@ -229,7 +229,7 @@ function outlineEdges(
   return lines;
 }
 
-export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.08): Map<string, Coord[][]> {
+export function exclusivePoolOutlines(items: PoolOutlineInput[], cell = 0.04): Map<string, Coord[][]> {
   const prepared = items
     .map((item) => ({
       ...item,
