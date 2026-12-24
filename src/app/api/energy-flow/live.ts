@@ -12,6 +12,7 @@ import {
   type EnergySeam,
   type FuelKey,
   type FuelMix,
+  type MixPoint,
   type PriceCadence,
   type PricePoint,
   type RegionId,
@@ -91,6 +92,28 @@ function parseCsv(text: string) {
     .map((line) => line.split(',').map((cell) => cell.replace(/^"|"$/g, '').trim()));
 }
 
+function hourKey(stamp: string) {
+  const iso = stamp.match(/(\d{4}-\d{2}-\d{2})[T ](\d{2})/);
+  if (iso) return iso[1] + 'T' + iso[2];
+  const us = stamp.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):/);
+  if (us) return us[3] + '-' + us[1].padStart(2, '0') + '-' + us[2].padStart(2, '0') + 'T' + us[4].padStart(2, '0');
+  const clock = stamp.match(/^(\d{1,2}):/);
+  if (clock) return 'hour-' + clock[1].padStart(2, '0');
+  return stamp;
+}
+
+function toHourlyMix(points: MixPoint[]) {
+  const buckets = new Map<string, MixPoint>();
+  for (const point of points) {
+    if (!(point.demandMw > 200)) continue;
+    buckets.set(hourKey(point.t), point);
+  }
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, point]) => point)
+    .slice(-24);
+}
+
 function lastNumeric(rows: string[][], column: number) {
   for (let i = rows.length - 1; i >= 1; i -= 1) {
     const raw = rows[i]?.[column];
@@ -106,6 +129,7 @@ function cloneRegions() {
     ...region,
     fuelMw: { ...region.fuelMw },
     priceHistory: region.priceHistory.map((point) => ({ ...point })),
+    mixHistory: region.mixHistory.map((point) => ({ ...point })),
   }));
 }
 
@@ -160,7 +184,7 @@ function eiaStamp(hoursAgo: number) {
 
 async function fetchEia(apiKey: string) {
   const key = 'api_key=' + encodeURIComponent(apiKey) + '&frequency=hourly&data[0]=value&sort[0][column]=period&sort[0][direction]=desc&length=5000';
-  const demandQuery = key + '&start=' + eiaStamp(12);
+  const demandQuery = key + '&start=' + eiaStamp(26);
   const laggedQuery = key + '&start=' + eiaStamp(72);
   const [regionBody, fuelBody, interchangeBody] = await Promise.all([
     fetchJson<{ response?: { data?: Array<Record<string, string | number | null>> } }>(
@@ -225,8 +249,47 @@ async function fetchEia(apiKey: string) {
     addSeam(seams, from, to, value);
   }
 
+  const demandSeries = new Map<RegionId, Map<string, number>>();
+  for (const row of regionBody.response?.data ?? []) {
+    if (String(row.type ?? '') !== 'D') continue;
+    const regionId = eiaRespondentRegion(String(row.respondent ?? ''));
+    const period = String(row.period ?? '');
+    const value = Number(row.value);
+    if (!regionId || !period || !Number.isFinite(value)) continue;
+    const bucket = demandSeries.get(regionId) ?? new Map<string, number>();
+    bucket.set(period, (bucket.get(period) ?? 0) + value);
+    demandSeries.set(regionId, bucket);
+  }
+  const fuelSeries = new Map<RegionId, Map<string, { solar: number; wind: number }>>();
+  for (const row of fuelBody.response?.data ?? []) {
+    const regionId = eiaRespondentRegion(String(row.respondent ?? ''));
+    const fuel = eiaFuelKey(String(row.fueltype ?? ''));
+    const period = String(row.period ?? '');
+    const value = Number(row.value);
+    if (!regionId || (fuel !== 'solar' && fuel !== 'wind') || !period || !Number.isFinite(value)) continue;
+    const bucket = fuelSeries.get(regionId) ?? new Map<string, { solar: number; wind: number }>();
+    const current = bucket.get(period) ?? { solar: 0, wind: 0 };
+    current[fuel] += Math.max(0, value);
+    bucket.set(period, current);
+    fuelSeries.set(regionId, bucket);
+  }
+  const mixHistory = new Map<RegionId, MixPoint[]>();
+  for (const [regionId, periods] of demandSeries) {
+    const fuelsForRegion = fuelSeries.get(regionId);
+    const points = [...periods.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-24)
+      .map(([period, demandMw]) => ({
+        t: period,
+        demandMw: Math.round(demandMw),
+        solarMw: Math.round(fuelsForRegion?.get(period)?.solar ?? 0),
+        windMw: Math.round(fuelsForRegion?.get(period)?.wind ?? 0),
+      }));
+    if (points.length >= 6) mixHistory.set(regionId, points);
+  }
+
   if (demand.size < 4) throw new Error('EIA demand coverage too thin');
-  return { demand, generation, interchange, fuels, seams };
+  return { demand, generation, interchange, fuels, seams, mixHistory };
 }
 
 async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam>) {
@@ -241,7 +304,9 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
     fetchText('https://mis.nyiso.com/public/csv/rtfuelmix/' + nyisoDayStamp() + 'rtfuelmix.csv'),
     fetchText('https://mis.nyiso.com/public/csv/realtime/' + nyisoDayStamp() + 'realtime_zone.csv'),
     fetchText('https://mis.nyiso.com/public/csv/ExternalLimitsFlows/' + nyisoDayStamp() + 'ExternalLimitsFlows.csv'),
-    fetchJson<{ data?: Array<{ demand?: number }> }>('https://www.ercot.com/api/1/services/read/dashboards/supply-demand.json'),
+    fetchJson<{ data?: Array<{ demand?: number; timestamp?: string; solarCapacity?: number; windCapacity?: number }> }>(
+      'https://www.ercot.com/api/1/services/read/dashboards/supply-demand.json',
+    ),
     fetchJson<{ data?: Record<string, Record<string, Record<string, { gen?: number }>>> }>(
       'https://www.ercot.com/api/1/services/read/dashboards/fuel-mix.json',
     ),
@@ -259,11 +324,27 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
 
   const caiso = byId.get('caiso');
   if (caiso && tasks[0].status === 'fulfilled') {
-    const demand = lastNumeric(parseCsv(tasks[0].value), 3);
+    const rows = parseCsv(tasks[0].value);
+    const demand = lastNumeric(rows, 3);
     if (demand && demand > 1000) {
       caiso.demandMw = Math.round(demand);
       hits += 1;
     }
+    const fuelRows = tasks[1].status === 'fulfilled' ? parseCsv(tasks[1].value) : [];
+    const fuelByHour = new Map<string, { solar: number; wind: number }>();
+    for (const row of fuelRows.slice(1)) {
+      if (!row[0] || !Number.isFinite(Number(row[1]))) continue;
+      fuelByHour.set(hourKey(row[0]), { solar: Math.max(0, Number(row[1]) || 0), wind: Math.max(0, Number(row[2]) || 0) });
+    }
+    const history = toHourlyMix(
+      rows.slice(1).flatMap((row) => {
+        const demandMw = Number(row[3]);
+        if (!row[0] || !Number.isFinite(demandMw)) return [];
+        const fuel = fuelByHour.get(hourKey(row[0]));
+        return [{ t: row[0], demandMw, solarMw: fuel?.solar ?? caiso.fuelMw.solar, windMw: fuel?.wind ?? caiso.fuelMw.wind }];
+      }),
+    );
+    if (history.length >= 6) caiso.mixHistory = history;
   }
   if (caiso && tasks[1].status === 'fulfilled') {
     const rows = parseCsv(tasks[1].value);
@@ -297,6 +378,22 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
       nyiso.demandMw = Math.round(load);
       hits += 1;
     }
+    const byStamp = new Map<string, number>();
+    for (const row of rows.slice(1)) {
+      const stamp = row[0];
+      const value = Number(row[4]);
+      if (!stamp || !Number.isFinite(value)) continue;
+      byStamp.set(stamp, (byStamp.get(stamp) ?? 0) + value);
+    }
+    const history = toHourlyMix(
+      [...byStamp.entries()].map(([stamp, demandMw]) => ({
+        t: stamp,
+        demandMw,
+        solarMw: nyiso.fuelMw.solar,
+        windMw: nyiso.fuelMw.wind,
+      })),
+    );
+    if (history.length >= 6) nyiso.mixHistory = history;
   }
   if (nyiso && tasks[4].status === 'fulfilled') {
     const rows = parseCsv(tasks[4].value);
@@ -315,6 +412,20 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
     if (fuelTotal(mix) > 1000) {
       applyFuel(nyiso, mix);
       hits += 1;
+    }
+    if (nyiso.mixHistory.length) {
+      const windByHour = new Map<string, number>();
+      for (const row of rows.slice(1)) {
+        const name = (row[2] ?? '').toLowerCase();
+        if (!name.includes('wind')) continue;
+        const key = hourKey(row[0] ?? '');
+        windByHour.set(key, (windByHour.get(key) ?? 0) + Math.max(0, Number(row[3]) || 0));
+      }
+      nyiso.mixHistory = nyiso.mixHistory.map((point) => ({
+        ...point,
+        solarMw: nyiso.fuelMw.solar,
+        windMw: windByHour.get(hourKey(point.t)) ?? nyiso.fuelMw.wind,
+      }));
     }
   }
   if (nyiso && tasks[5].status === 'fulfilled') {
@@ -358,13 +469,36 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
 
   const ercot = byId.get('ercot');
   if (ercot && tasks[7].status === 'fulfilled') {
-    const rows = tasks[7].value.data ?? [];
+    const rows = (tasks[7].value.data ?? []).filter((row) => {
+      const stamp = Date.parse(String(row.timestamp ?? '').replace(' ', 'T'));
+      return !Number.isFinite(stamp) || stamp <= Date.now() + 10 * 60_000;
+    });
     const latest = [...rows].reverse().find((row) => Number(row.demand) > 1000);
     if (latest?.demand) {
       ercot.demandMw = Math.round(latest.demand);
       ercot.interchangeMw = 0;
       hits += 1;
     }
+    const fuelDays = tasks[8].status === 'fulfilled' ? (tasks[8].value.data ?? {}) : {};
+    const fuelDay = Object.keys(fuelDays).sort().at(-1);
+    const fuelStamps = fuelDay ? fuelDays[fuelDay] ?? {} : {};
+    const history = toHourlyMix(
+      rows.flatMap((row) => {
+        const demandMw = Number(row.demand);
+        const stamp = String(row.timestamp ?? '');
+        if (!stamp || !(demandMw > 1000)) return [];
+        const fuel = fuelStamps[stamp] ?? Object.entries(fuelStamps).find(([key]) => hourKey(key) === hourKey(stamp))?.[1];
+        return [
+          {
+            t: stamp,
+            demandMw,
+            solarMw: Math.max(0, fuel?.Solar?.gen ?? Number(row.solarCapacity) ?? 0),
+            windMw: Math.max(0, fuel?.Wind?.gen ?? Number(row.windCapacity) ?? 0),
+          },
+        ];
+      }),
+    );
+    if (history.length >= 6) ercot.mixHistory = history;
   }
   if (ercot && tasks[8].status === 'fulfilled') {
     const days = tasks[8].value.data ?? {};
@@ -421,6 +555,15 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
       miso.demandMw = Math.round(load);
       hits += 1;
     }
+    const history = toHourlyMix(
+      hours.flatMap((row) => {
+        const demandMw = Number(row.ClearedMWHourly?.Value);
+        const hour = row.ClearedMWHourly?.Hour;
+        if (!hour || !(demandMw > 1000)) return [];
+        return [{ t: 'hour-' + String(hour).padStart(2, '0'), demandMw, solarMw: miso.fuelMw.solar, windMw: miso.fuelMw.wind }];
+      }),
+    );
+    if (history.length >= 6) miso.mixHistory = history;
   }
 
   if (ercot && tasks[12].status === 'fulfilled') {
@@ -455,6 +598,21 @@ async function overlayIso(regions: EnergyRegion[], seams: Map<string, EnergySeam
       }
       hits += 1;
     }
+    const history = toHourlyMix(
+      rows.flatMap((row) => {
+        const demandMw = Number(row[4]);
+        if (!row[0] || !(demandMw > 1000)) return [];
+        return [
+          {
+            t: row[0],
+            demandMw,
+            solarMw: Number.isFinite(Number(row[10])) ? Math.max(0, Number(row[10])) : spp.fuelMw.solar,
+            windMw: Number.isFinite(Number(row[7])) ? Math.max(0, Number(row[7])) : spp.fuelMw.wind,
+          },
+        ];
+      }),
+    );
+    if (history.length >= 6) spp.mixHistory = history;
   }
 
   return hits;
@@ -503,6 +661,8 @@ function applyEia(
     if (generation && generation > 200) region.generationMw = Math.round(generation);
     if (interchange != null && Number.isFinite(interchange)) region.interchangeMw = Math.round(-interchange);
     if (fuel && fuelTotal(fuel) > 200) applyFuel(region, fuel);
+    const history = live.mixHistory.get(region.id);
+    if (history?.length) region.mixHistory = history;
     if (region.id === 'ercot') region.interchangeMw = 0;
   }
 }

@@ -8,6 +8,7 @@ import {
   MAJOR_REGIONS,
   REGION_META,
   baselinePayload,
+  formatHourlyMoney,
   formatMoney,
   formatMw,
   fuelColor,
@@ -26,7 +27,8 @@ import {
 } from './energyRegions';
 import { FlowArcs } from './flowArcs';
 import { METRO_HUBS } from './flowCorridors';
-import { containingArea, dissolveOutlines, geometryCentroid, type Coord } from './geo';
+import { degreeDays, historicalPayload, historyLabel, simulatePayload, type HubWeather, type SimControls } from './gridModes';
+import { containingArea, containsPoint, dissolveOutlines, geometryCentroid, type Coord } from './geo';
 import { solveDcPowerFlow, type DcBranchFlow } from './dcpf';
 
 type Geometry = {
@@ -86,7 +88,8 @@ type MapEvent = {
   features?: { id?: string | number; properties?: Record<string, string | number | null> }[];
 };
 
-type LayerKey = 'control' | 'retail' | 'transmission' | 'flows' | 'price' | 'plants' | 'weather' | 'outages';
+type LayerKey = 'control' | 'retail' | 'transmission' | 'flows' | 'price' | 'plants' | 'weather' | 'temps' | 'outages';
+type MapMode = 'live' | 'historical' | 'simulation';
 
 const LAYER_LABELS: { id: LayerKey; label: string; soon?: boolean }[] = [
   { id: 'control', label: 'Control Areas' },
@@ -96,6 +99,7 @@ const LAYER_LABELS: { id: LayerKey; label: string; soon?: boolean }[] = [
   { id: 'price', label: 'Price Heat' },
   { id: 'plants', label: 'Major Plants' },
   { id: 'weather', label: 'Weather Alerts' },
+  { id: 'temps', label: 'Weather / Temp' },
   { id: 'outages', label: 'Outages', soon: true },
 ];
 
@@ -238,6 +242,7 @@ export function EnergyFlowMap() {
   const [labels, setLabels] = useState<
     { id: RegionId; x: number; y: number; short: string; price: number; dollars: number; cadence: string }[]
   >([]);
+  const [tempLabels, setTempLabels] = useState<{ id: RegionId; x: number; y: number }[]>([]);
   const [layers, setLayers] = useState<Record<LayerKey, boolean>>({
     control: true,
     retail: false,
@@ -246,8 +251,18 @@ export function EnergyFlowMap() {
     price: true,
     plants: true,
     weather: false,
+    temps: false,
     outages: false,
   });
+  const [mode, setMode] = useState<MapMode>('live');
+  const [hour, setHour] = useState(23);
+  const [playing, setPlaying] = useState(false);
+  const [sim, setSim] = useState<SimControls>({ tempShift: 0, solarPct: 100, windPct: 100 });
+  const [weather, setWeather] = useState<HubWeather[]>([]);
+  const [wireColor, setWireColor] = useState<'voltage' | 'price'>('voltage');
+  const [legendOpen, setLegendOpen] = useState(true);
+  const [search, setSearch] = useState('');
+  const [searchNote, setSearchNote] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -401,11 +416,17 @@ export function EnergyFlowMap() {
     };
   }, []);
 
+  const viewPayload = useMemo(() => {
+    if (mode === 'historical') return historicalPayload(payload, hour, weather);
+    if (mode === 'simulation') return simulatePayload(payload, weather, sim);
+    return payload;
+  }, [hour, mode, payload, sim, weather]);
+
   const priceByRegion = useMemo(() => {
     const map = new Map<string, EnergyRegion>();
-    for (const region of payload.regions) map.set(region.id, region);
+    for (const region of viewPayload.regions) map.set(region.id, region);
     return map;
-  }, [payload]);
+  }, [viewPayload]);
 
   const controlAreas = useMemo(() => {
     if (!areas) return null;
@@ -498,7 +519,7 @@ export function EnergyFlowMap() {
       buckets.set(regionId, list);
     }
     const next = new Map<RegionId, Coord>();
-    for (const region of payload.regions) {
+    for (const region of viewPayload.regions) {
       const points = buckets.get(region.id);
       if (points?.length) {
         const lon = points.reduce((sum, point) => sum + point[0], 0) / points.length;
@@ -509,15 +530,15 @@ export function EnergyFlowMap() {
       }
     }
     return next;
-  }, [controlAreas, payload.regions]);
+  }, [controlAreas, viewPayload.regions]);
 
   useEffect(() => {
     if (!lines?.features.length || !plants.length || !utilityAreas) return;
     const timer = window.setTimeout(() => {
-      setDcFlows(solveMapFlows(lines, plants, utilityAreas, payload, feeders));
+      setDcFlows(solveMapFlows(lines, plants, utilityAreas, viewPayload, feeders));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [feeders, lines, plants, utilityAreas, payload]);
+  }, [feeders, lines, plants, utilityAreas, viewPayload]);
 
   const isoOutlines = useMemo(() => {
     if (!controlAreas) return null;
@@ -1020,7 +1041,7 @@ export function EnergyFlowMap() {
     flow.start();
 
     const placeLabels = () => {
-      const next = payload.regions
+      const next = viewPayload.regions
         .filter((region) => MAJOR_REGIONS.includes(region.id) || region.id === 'west')
         .map((region) => {
           const point = centroids.get(region.id) ?? [region.lon, region.lat];
@@ -1037,6 +1058,13 @@ export function EnergyFlowMap() {
           };
         });
       setLabels(next);
+      setTempLabels(
+        next.map((label) => ({
+          id: label.id,
+          x: label.x,
+          y: label.y + 16,
+        })),
+      );
       setZoom(map.getZoom());
       flow.setZoom(map.getZoom());
       flow.resize();
@@ -1055,9 +1083,9 @@ export function EnergyFlowMap() {
       map.off('zoom', onMove);
       map.off('moveend', onMove);
     };
-  }, [centroids, layers.flows, mapReady, payload.regions, payload.seams]);
+  }, [centroids, layers.flows, mapReady, viewPayload.regions, viewPayload.seams]);
 
-  const selectedRegion = selected?.kind === 'region' ? regionById(payload, selected.id) : null;
+  const selectedRegion = selected?.kind === 'region' ? regionById(viewPayload, selected.id) : null;
   const selectedUtility =
     selected?.kind === 'utility'
       ? utilityAreas?.features.find((feature) => String(feature.properties.OBJECTID_1 ?? feature.id) === selected.id)
@@ -1065,11 +1093,11 @@ export function EnergyFlowMap() {
   const selectedPlant = selected?.kind === 'plant' ? plants.find((plant) => plant.id === selected.id) : null;
   const selectedCorridor = selected?.kind === 'corridor' ? dcFlows.find((branch) => branch.id === selected.id) : null;
   const utilityRegion = selectedUtility
-    ? regionById(payload, String(selectedUtility.properties.regionId ?? ''))
+    ? regionById(viewPayload, String(selectedUtility.properties.regionId ?? ''))
     : null;
   const neighbors = useMemo(() => {
     if (!selectedRegion) return [];
-    return payload.seams
+    return viewPayload.seams
       .filter((seam) => seam.from === selectedRegion.id || seam.to === selectedRegion.id)
       .map((seam) => {
         const outbound = seam.from === selectedRegion.id;
@@ -1083,7 +1111,7 @@ export function EnergyFlowMap() {
       })
       .sort((a, b) => b.mw - a.mw)
       .slice(0, 4);
-  }, [payload.seams, selectedRegion]);
+  }, [viewPayload.seams, selectedRegion]);
 
   const fuelRows = selectedRegion
     ? FUEL_ORDER.map((key) => {
@@ -1098,9 +1126,89 @@ export function EnergyFlowMap() {
   const dollarsHour = selectedRegion ? selectedRegion.dollarsPerHour : 0;
   const spark = selectedRegion ? priceStats(selectedRegion.priceHistory, selectedRegion.priceMwh) : null;
   const plantsVisible = layers.plants && zoom >= 4.05;
+  const selectedWeather = selectedRegion ? weather.find((hub) => hub.id === selectedRegion.id) : null;
+  const inspectorTemp = selectedWeather
+    ? mode === 'simulation'
+      ? selectedWeather.tempF + sim.tempShift
+      : mode === 'historical'
+        ? (selectedWeather.hourly[Math.min(hour, Math.max(0, selectedWeather.hourly.length - 1))]?.tempF ?? selectedWeather.tempF)
+        : selectedWeather.tempF
+    : 65;
+  const scoreboard = [...viewPayload.regions]
+    .filter((region) => MAJOR_REGIONS.includes(region.id) || region.id === 'west')
+    .sort((a, b) => b.dollarsPerHour - a.dollarsPerHour);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/grid/temps', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Temps unavailable');
+        const data = (await response.json()) as { hubs?: HubWeather[] };
+        if (!controller.signal.aborted) setWeather(data.hubs ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setWeather([]);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!playing || mode !== 'historical') return;
+    const timer = window.setInterval(() => setHour((current) => (current + 1) % 24), 1100);
+    return () => window.clearInterval(timer);
+  }, [mode, playing]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !lines) return;
+    const prices = new Map(viewPayload.regions.map((region) => [region.id, region.priceMwh]));
+    const data = {
+      type: 'FeatureCollection' as const,
+      features: lines.features.map((feature, index) => {
+        const geometry = feature.geometry;
+        const coords =
+          geometry.type === 'LineString' && Array.isArray(geometry.coordinates) ? (geometry.coordinates as number[][]) : [];
+        const mid = coords[Math.floor(coords.length / 2)];
+        const regionId = mid ? regionForPoint(mid[0], mid[1]) : 'west';
+        return {
+          ...feature,
+          id: feature.properties.OBJECTID ?? feature.id ?? index,
+          properties: { ...feature.properties, lmp: prices.get(regionId) ?? viewPayload.totals.avgWholesale },
+        };
+      }),
+    };
+    map.getSource('transmission')?.setData(data);
+    const pricePaint = ['interpolate', ['linear'], ['get', 'lmp'], -20, '#2ad4c8', 18, '#3aa0d8', 36, '#7eb7c4', 52, '#e0b15a', 80, '#e07848', 140, '#d24545'];
+    const voltagePaint = ['interpolate', ['linear'], ['get', 'VOLTAGE'], 230, '#8eabbe', 345, '#d5e3ec', 500, '#f4f8fb', 765, '#ffffff'];
+    if (map.getLayer('transmission-line')) map.setPaintProperty('transmission-line', 'line-color', wireColor === 'price' ? pricePaint : voltagePaint);
+    if (map.getLayer('transmission-glow')) map.setPaintProperty('transmission-glow', 'line-color', wireColor === 'price' ? pricePaint : voltagePaint);
+  }, [lines, mapReady, viewPayload, wireColor]);
+
+  const runSearch = () => {
+    const query = search.trim();
+    if (query.length < 2) return;
+    fetch('/api/grid/search?q=' + encodeURIComponent(query))
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Search failed');
+        const data = (await response.json()) as { results?: { name: string; lat: number; lon: number }[] };
+        const hit = data.results?.[0];
+        if (!hit) {
+          setSearchNote('No match');
+          return;
+        }
+        mapRef.current?.easeTo({ center: [hit.lon, hit.lat], zoom: 8.1, duration: 900 });
+        const utility = utilityAreas?.features.find((feature) => containsPoint(feature.geometry, hit.lon, hit.lat));
+        if (utility) {
+          setLayers((current) => ({ ...current, retail: true }));
+          setSelected({ kind: 'utility', id: String(utility.properties.OBJECTID_1 ?? utility.id ?? '') });
+        }
+        setSearchNote(hit.name.split(',')[0] ?? hit.name);
+      })
+      .catch(() => setSearchNote('Search unavailable'));
+  };
 
   return (
-    <div className="energy-map">
+    <div className={'energy-map' + (mode === 'live' ? '' : ' is-timed')}>
       <div className="energy-stage">
         <div ref={mapNode} className="energy-canvas" role="application" aria-label="US energy flow and dollar value map" />
         <canvas ref={flowNode} className="energy-flow" aria-hidden="true" />
@@ -1124,21 +1232,47 @@ export function EnergyFlowMap() {
           </button>
         ))}
         <div className="energy-chrome">
+        <div className="energy-modes" role="tablist" aria-label="Map mode">
+          {(['live', 'historical', 'simulation'] as MapMode[]).map((item) => (
+            <button key={item} type="button" role="tab" aria-selected={mode === item} className={mode === item ? 'is-active' : undefined} onClick={() => setMode(item)}>
+              {item === 'live' ? 'Live' : item === 'historical' ? 'Historical' : 'Simulation'}
+            </button>
+          ))}
+        </div>
+        <form
+          className="energy-search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            runSearch();
+          }}
+        >
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Zip or city" aria-label="Zip or city search" />
+          <button type="submit">Go</button>
+          {searchNote && <span>{searchNote}</span>}
+        </form>
         <header className="energy-hud">
           <div>
             <span>Demand</span>
-            <b>{payload.totals.demandGw.toFixed(1)} GW</b>
+            <b>{viewPayload.totals.demandGw.toFixed(1)} GW</b>
           </div>
           <div>
             <span>Dollar flow</span>
-            <b>${payload.totals.dollarFlowMPerHour.toFixed(1)}M/hr</b>
+            <b>${viewPayload.totals.dollarFlowMPerHour.toFixed(1)}M/hr</b>
           </div>
           <div>
             <span>Wholesale</span>
-            <b>${payload.totals.avgWholesale.toFixed(1)}/MWh</b>
+            <b>${viewPayload.totals.avgWholesale.toFixed(1)}/MWh</b>
           </div>
-          <em className={'energy-badge is-' + payload.source}>{sourceLabel(payload.source)}</em>
+          <em className={'energy-badge is-' + viewPayload.source}>{sourceLabel(viewPayload.source)}</em>
         </header>
+        <div className="energy-wire" role="group" aria-label="Wire color">
+          <button type="button" className={wireColor === 'voltage' ? 'is-active' : undefined} onClick={() => setWireColor('voltage')}>
+            Voltage
+          </button>
+          <button type="button" className={wireColor === 'price' ? 'is-active' : undefined} onClick={() => setWireColor('price')}>
+            Wholesale Price
+          </button>
+        </div>
         <div className="energy-layers" role="group" aria-label="Map layers">
           {LAYER_LABELS.map((layer) => (
             <button
@@ -1158,18 +1292,81 @@ export function EnergyFlowMap() {
           ))}
         </div>
         </div>
-        <aside className="energy-legend" aria-label="ISO footprints">
-          <span>ISO footprints</span>
-          <div className="energy-legend-swatches">
-            {[...MAJOR_REGIONS, 'west' as RegionId].map((id) => (
-              <span key={id}>
-                <i style={{ background: isoWash(id) }} />
-                {REGION_META[id].short}
-              </span>
-            ))}
-          </div>
+        <aside className="energy-legend" aria-label="ISO market scoreboard">
+          <button type="button" className="energy-legend-toggle" onClick={() => setLegendOpen((open) => !open)}>
+            Market scoreboard
+          </button>
+          {legendOpen && (
+            <ol className="energy-scoreboard">
+              {scoreboard.map((region) => (
+                <li key={region.id}>
+                  <i style={{ background: isoWash(region.id) }} />
+                  <b>{region.short}</b>
+                  <span>{(region.demandMw / 1000).toFixed(1)} GW</span>
+                  <em>{formatHourlyMoney(region.dollarsPerHour)}/hr</em>
+                </li>
+              ))}
+            </ol>
+          )}
           {plantsVisible && <small>Zoomed corridors: estimated DC power flow</small>}
         </aside>
+        {layers.temps &&
+          tempLabels.map((label) => {
+            const hub = weather.find((item) => item.id === label.id);
+            if (!hub) return null;
+            const shown = mode === 'simulation' ? hub.tempF + sim.tempShift : hub.tempF;
+            const hdd = Math.max(0, 65 - shown);
+            const cdd = Math.max(0, shown - 65);
+            return (
+              <div key={'temp-' + label.id} className="energy-temp" style={{ left: label.x, top: label.y }}>
+                {Math.round(shown)}° · HDD {hdd.toFixed(0)} · CDD {cdd.toFixed(0)}
+              </div>
+            );
+          })}
+        {mode === 'historical' && (
+          <div className="energy-scrubber">
+            <button type="button" onClick={() => setPlaying((value) => !value)}>
+              {playing ? 'Pause' : 'Play'}
+            </button>
+            <input type="range" min={0} max={23} value={hour} onChange={(event) => setHour(Number(event.target.value))} aria-label="Hour of day" />
+            <span>{historyLabel(payload, hour)}</span>
+          </div>
+        )}
+        {mode === 'simulation' && (
+          <div className="energy-sim">
+            <label>
+              Temp shift {sim.tempShift > 0 ? '+' : ''}
+              {sim.tempShift}°F
+              <input type="range" min={-60} max={60} value={sim.tempShift} onChange={(event) => setSim((current) => ({ ...current, tempShift: Number(event.target.value) }))} />
+            </label>
+            <label>
+              Solar {sim.solarPct}%
+              <input type="range" min={0} max={140} value={sim.solarPct} onChange={(event) => setSim((current) => ({ ...current, solarPct: Number(event.target.value) }))} />
+            </label>
+            <label>
+              Wind {sim.windPct}%
+              <input type="range" min={0} max={140} value={sim.windPct} onChange={(event) => setSim((current) => ({ ...current, windPct: Number(event.target.value) }))} />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const avg = weather.length ? weather.reduce((sum, hub) => sum + hub.tempF, 0) / weather.length : 65;
+                setSim({ tempShift: Math.round(98 - avg), solarPct: 100, windPct: 70 });
+              }}
+            >
+              Heat dome
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const avg = weather.length ? weather.reduce((sum, hub) => sum + hub.tempF, 0) / weather.length : 65;
+                setSim({ tempShift: Math.round(8 - avg), solarPct: 35, windPct: 120 });
+              }}
+            >
+              Winter freeze
+            </button>
+          </div>
+        )}
         {selectedUtility && (
           <aside className="energy-drawer" aria-live="polite">
             <button type="button" className="energy-close" onClick={() => setSelected(null)} aria-label="Close inspector">
@@ -1243,6 +1440,11 @@ export function EnergyFlowMap() {
             <p className="energy-stat">
               {formatMw(selectedRegion.demandMw)} · ${selectedRegion.priceMwh.toFixed(1)}/MWh · {selectedRegion.priceCadence}
             </p>
+            {selectedWeather && (
+              <p className="energy-stat">
+                {inspectorTemp.toFixed(1)}°F · HDD {degreeDays(inspectorTemp).hdd.toFixed(1)} · CDD {degreeDays(inspectorTemp).cdd.toFixed(1)}
+              </p>
+            )}
             <div className="energy-spark-wrap">
               <Sparkline values={selectedRegion.priceHistory.map((point) => point.price)} />
               <div className="energy-spark-labels">

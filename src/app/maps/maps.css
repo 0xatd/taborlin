@@ -781,6 +781,9 @@
   opacity: 0.42;
   cursor: default;
 }
+.energy-map.is-timed .energy-legend {
+  bottom: 86px;
+}
 .energy-legend {
   position: absolute;
   z-index: 3;
@@ -796,6 +799,112 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px 10px;
+}
+.energy-modes,
+.energy-wire,
+.energy-search,
+.energy-scrubber,
+.energy-sim {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.energy-modes button,
+.energy-wire button,
+.energy-search button,
+.energy-scrubber button,
+.energy-sim button,
+.energy-legend-toggle {
+  border: 0;
+  background: rgba(11, 16, 22, 0.86);
+  color: #c5d0da;
+  border-radius: 8px;
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.energy-modes button.is-active,
+.energy-wire button.is-active {
+  background: #e7eef4;
+  color: #10161d;
+}
+.energy-search input {
+  width: 132px;
+  border: 1px solid rgba(214, 226, 234, 0.16);
+  background: rgba(11, 16, 22, 0.86);
+  color: #e7eef4;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+}
+.energy-search span,
+.energy-temp {
+  color: #d5dee6;
+  font-size: 10px;
+}
+.energy-temp {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, 0);
+  white-space: nowrap;
+  text-shadow: 0 1px 8px #070b10;
+  pointer-events: none;
+}
+.energy-scrubber,
+.energy-sim {
+  position: absolute;
+  z-index: 3;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(214, 226, 234, 0.12);
+  background: rgba(11, 16, 22, 0.9);
+}
+.energy-scrubber input,
+.energy-sim input {
+  flex: 1;
+}
+.energy-sim label {
+  display: grid;
+  gap: 2px;
+  color: #c5d2dc;
+  font-size: 11px;
+  min-width: 120px;
+}
+.energy-scoreboard {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.energy-scoreboard li {
+  display: grid;
+  grid-template-columns: 12px 52px 58px 1fr;
+  gap: 6px;
+  align-items: center;
+  color: #d5dee6;
+  font-size: 11px;
+}
+.energy-scoreboard i {
+  width: 12px;
+  height: 8px;
+  border-radius: 2px;
+}
+.energy-scoreboard em {
+  font-style: normal;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.energy-legend-toggle {
+  justify-self: start;
+  padding: 0;
+  background: transparent;
 }
 .energy-legend-swatches span {
   display: inline-flex;
@@ -1041,6 +1150,14 @@
   }
   .energy-layers {
     width: 100%;
+  }
+  .energy-scoreboard {
+    max-height: 176px;
+    overflow: auto;
+    padding-bottom: 2px;
+  }
+  .energy-map.is-timed .energy-legend {
+    bottom: 118px;
   }
   .energy-drawer {
     top: auto;

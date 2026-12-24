@@ -22,6 +22,13 @@ export type PricePoint = {
   price: number;
 };
 
+export type MixPoint = {
+  t: string;
+  demandMw: number;
+  solarMw: number;
+  windMw: number;
+};
+
 export type FuelMix = Record<FuelKey, number>;
 
 export type EnergyRegion = {
@@ -39,6 +46,7 @@ export type EnergyRegion = {
   isolated?: boolean;
   priceCadence: PriceCadence;
   priceHistory: PricePoint[];
+  mixHistory: MixPoint[];
   dollarsPerHour: number;
 };
 
@@ -171,6 +179,32 @@ export function baselineHistory(price: number, hours = 24): PricePoint[] {
       t: new Date(now - hour * 3_600_000).toISOString(),
       price: Math.round(price * wave * 10) / 10,
     };
+  });
+}
+
+export function baselineMixHistory(demandMw: number, fuel: FuelMix, hours = 24): MixPoint[] {
+  const now = Date.now();
+  return Array.from({ length: hours }, (_, index) => {
+    const ago = hours - 1 - index;
+    const stamp = new Date(now - ago * 3_600_000);
+    const clock = stamp.getUTCHours();
+    const solarShape = clock < 12 || clock > 23 ? 0.08 : Math.max(0.1, Math.sin(((clock - 12) / 11) * Math.PI));
+    const demandShape = 0.88 + 0.12 * Math.sin(((clock - 15) / 24) * Math.PI * 2);
+    return {
+      t: stamp.toISOString(),
+      demandMw: Math.round(demandMw * demandShape),
+      solarMw: Math.round(fuel.solar * solarShape),
+      windMw: Math.round(fuel.wind * (0.92 + 0.08 * Math.cos((clock / 24) * Math.PI * 2))),
+    };
+  });
+}
+
+export function hourlyPrices(history: PricePoint[], hours = 24): PricePoint[] {
+  if (history.length <= hours) return history;
+  const size = history.length / hours;
+  return Array.from({ length: hours }, (_, index) => {
+    const point = history[Math.min(history.length - 1, Math.floor((index + 1) * size) - 1)];
+    return point ?? history[history.length - 1];
   });
 }
 
@@ -410,6 +444,7 @@ export function baselineRegions(): EnergyRegion[] {
       generationMw,
       priceCadence: 'hourly' as const,
       priceHistory,
+      mixHistory: baselineMixHistory(row.demandMw, row.fuelMw),
       dollarsPerHour: Math.round(row.demandMw * row.priceMwh),
     };
   });
@@ -435,6 +470,7 @@ export function summarizePayload(source: DataSource, asOf: string, regions: Ener
     ...region,
     dollarsPerHour: Math.round(region.demandMw * region.priceMwh),
     priceHistory: region.priceHistory?.length ? region.priceHistory : baselineHistory(region.priceMwh),
+    mixHistory: region.mixHistory?.length ? region.mixHistory : baselineMixHistory(region.demandMw, region.fuelMw),
     priceCadence: region.priceCadence ?? 'hourly',
   }));
   const demandMw = hydrated.reduce((sum, region) => sum + region.demandMw, 0);
@@ -464,6 +500,12 @@ export function formatMw(value: number) {
 
 export function formatMoney(value: number) {
   if (Math.abs(value) >= 1_000_000) return '$' + (value / 1_000_000).toFixed(2) + 'M';
+  if (Math.abs(value) >= 10_000) return '$' + Math.round(value / 1000).toLocaleString() + 'k';
+  return '$' + Math.round(value).toLocaleString();
+}
+
+export function formatHourlyMoney(value: number) {
+  if (Math.abs(value) >= 1_000_000) return '$' + (value / 1_000_000).toFixed(1) + 'M';
   if (Math.abs(value) >= 10_000) return '$' + Math.round(value / 1000).toLocaleString() + 'k';
   return '$' + Math.round(value).toLocaleString();
 }
