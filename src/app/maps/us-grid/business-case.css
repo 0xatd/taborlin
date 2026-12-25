@@ -94,10 +94,21 @@
   list-style: none;
 }
 .case-card {
+  position: relative;
   padding: 10px 10px 9px;
   border: 1px solid rgba(214, 226, 234, 0.1);
   border-radius: 10px;
   background: #10161d;
+}
+.case-inspect {
+  display: block;
+  width: 100%;
+  padding: 0 58px 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 .case-card.is-selected {
@@ -106,27 +117,24 @@
 .case-card.is-off {
   opacity: 0.72;
 }
-.case-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.case-card b {
+.case-inspect b {
+  display: block;
   font-size: 12px;
   font-weight: 600;
 }
-.case-card > span {
+.case-inspect span {
   display: block;
   margin-top: 4px;
   color: #8b9aab;
   font-size: 11px;
 }
 .case-switch {
+  position: absolute;
+  top: 10px;
+  right: 10px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
   height: 22px;
   padding: 0 6px 0 3px;
   border: 1px solid rgba(214, 226, 234, 0.16);
@@ -204,6 +212,66 @@
   color: #6f8190;
   font-size: 10px;
   line-height: 1.4;
+}
+.case-ledger {
+  margin-top: 10px;
+  padding: 10px 10px 8px;
+  border: 1px solid rgba(214, 226, 234, 0.1);
+  border-radius: 10px;
+  background: #10161d;
+}
+.case-ledger .case-kicker {
+  margin-bottom: 6px;
+}
+.case-ledger ul {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.case-ledger li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 6px 0;
+  border-top: 1px solid rgba(214, 226, 234, 0.08);
+}
+.case-ledger li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.case-ledger b {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+.case-ledger span,
+.case-ledger-note {
+  display: block;
+  margin-top: 2px;
+  color: #8b9aab;
+  font-size: 10px;
+  line-height: 1.35;
+}
+.case-ledger em {
+  color: #e7eef4;
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.case-ledger-note {
+  display: block;
+  grid-template-columns: 1fr;
+  color: #6f8190;
+}
+.case-ledger-total {
+  margin-top: 2px;
+}
+.case-ledger-total b,
+.case-ledger-total em {
+  color: #e7eef4;
 }
 .case-stages {
   display: grid;

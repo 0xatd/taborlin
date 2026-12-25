@@ -14,8 +14,8 @@ import {
   defaultEnabled,
   departmentsProtected,
   formatUsd,
+  exposureLedger,
   productCase,
-  remainingUnmitigated,
   stageCovered,
   stageDetail,
   stageImpact,
@@ -85,7 +85,7 @@ export function BusinessCase({ slug }: { slug: string }) {
     );
   }
 
-  const exposure = input ? remainingUnmitigated(input, enabled) : 0;
+  const ledger = input ? exposureLedger(input, enabled) : null;
   const decisions = decisionsCovered(enabled);
   const departments = departmentsProtected(enabled);
   const detail = input ? productCase(input, selected) : null;
@@ -115,35 +115,28 @@ export function BusinessCase({ slug }: { slug: string }) {
                 <li key={service.id}>
                   <div
                     className={'case-card' + (active ? ' is-selected' : '') + (on ? '' : ' is-off')}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={active}
                     onClick={() => setSelected(service.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setSelected(service.id);
-                      }
-                    }}
                   >
-                    <div className="case-card-head">
+                    <button
+                      type="button"
+                      className="case-inspect"
+                      aria-pressed={active}
+                      onClick={() => setSelected(service.id)}
+                    >
                       <b>{service.name}</b>
-                      <button
-                        type="button"
-                        className={'case-switch' + (on ? ' is-on' : '')}
-                        role="switch"
-                        aria-checked={on}
-                        aria-label={service.name}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggle(service.id);
-                        }}
-                      >
-                        <i />
-                        <span>{on ? 'On' : 'Off'}</span>
-                      </button>
-                    </div>
-                    <span>{service.summary}</span>
+                      <span>{service.summary}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={'case-switch' + (on ? ' is-on' : '')}
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={service.name}
+                      onClick={() => toggle(service.id)}
+                    >
+                      <i />
+                      <span>{on ? 'On' : 'Off'}</span>
+                    </button>
                   </div>
                 </li>
               );
@@ -151,7 +144,7 @@ export function BusinessCase({ slug }: { slug: string }) {
           </ul>
         </aside>
         <div className="case-main">
-          {!input || !detail ? (
+          {!input || !detail || !ledger ? (
             <p className="case-kicker">Loading</p>
           ) : (
             <>
@@ -159,7 +152,7 @@ export function BusinessCase({ slug }: { slug: string }) {
                 <p className="case-kicker">Exposure summary</p>
                 <div className="case-metrics">
                   <article title={FORMULA_NOTE}>
-                    <b>{formatUsd(exposure)}</b>
+                    <b>{ledger.totalDisplay}</b>
                     <span>Est. annual unmitigated risk</span>
                     <small>{FORMULA_NOTE}</small>
                   </article>
@@ -177,7 +170,34 @@ export function BusinessCase({ slug }: { slug: string }) {
                     <em>{DEPARTMENTS.map((department) => department.name).join(' · ')}</em>
                   </article>
                 </div>
-                <p className="case-formula">{FORMULA_NOTE}</p>
+                <div className="case-ledger" aria-label="Exposure breakdown">
+                  <p className="case-kicker">Exposure breakdown</p>
+                  <ul>
+                    <li>
+                      <div>
+                        <b>{ledger.residual.label}</b>
+                        <span>{ledger.residual.note}</span>
+                      </div>
+                      <em>{ledger.residual.display}</em>
+                    </li>
+                    {ledger.dropped.map((line) => (
+                      <li key={line.id}>
+                        <div>
+                          <b>{line.label}</b>
+                          <span>{line.note}</span>
+                        </div>
+                        <em>{line.display}</em>
+                      </li>
+                    ))}
+                    {ledger.allActive && <li className="case-ledger-note">All 5 mitigations active · zero added blind-spot exposure</li>}
+                    <li className="case-ledger-total">
+                      <div>
+                        <b>Total</b>
+                      </div>
+                      <em>{ledger.totalDisplay}</em>
+                    </li>
+                  </ul>
+                </div>
               </section>
 
               <section className="case-block">

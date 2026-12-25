@@ -64,6 +64,22 @@ export type ProductCase = {
   value: number;
 };
 
+export type LedgerLine = {
+  id: string;
+  label: string;
+  note: string;
+  amount: number;
+  display: string;
+};
+
+export type ExposureLedger = {
+  residual: LedgerLine;
+  dropped: LedgerLine[];
+  allActive: boolean;
+  total: number;
+  totalDisplay: string;
+};
+
 export const SERVICES: ServiceDef[] = [
   {
     id: 'met',
@@ -210,6 +226,33 @@ export function formatUsd(value: number) {
   return '$' + Math.round(amount).toLocaleString();
 }
 
+function usdScale(total: number) {
+  if (total >= 1_000_000_000) return { div: 1_000_000_000, digits: 2, suffix: 'B' };
+  if (total >= 10_000_000) return { div: 1_000_000, digits: 1, suffix: 'M' };
+  if (total >= 1_000_000) return { div: 1_000_000, digits: 2, suffix: 'M' };
+  if (total >= 10_000) return { div: 1_000, digits: 0, suffix: 'k' };
+  return { div: 1, digits: 0, suffix: '' };
+}
+
+function formatScaledUsd(units: number, scale: { digits: number; suffix: string }) {
+  const value = scale.digits ? units.toFixed(scale.digits) : Math.round(units).toLocaleString();
+  return scale.suffix ? '$' + value + scale.suffix : '$' + value;
+}
+
+export function formatUsdParts(parts: number[], total: number) {
+  const scale = usdScale(Math.max(total, 0));
+  const factor = 10 ** scale.digits;
+  const roundedTotal = Math.round((Math.max(total, 0) / scale.div) * factor);
+  const rounded = parts.map((part) => Math.round((Math.max(part, 0) / scale.div) * factor));
+  if (rounded.length) {
+    rounded[rounded.length - 1] += roundedTotal - rounded.reduce((sum, part) => sum + part, 0);
+  }
+  return {
+    parts: rounded.map((part) => formatScaledUsd(part / factor, scale)),
+    total: formatScaledUsd(roundedTotal / factor, scale),
+  };
+}
+
 export function modeledExposure(input: BusinessCaseInput) {
   const customers = Math.max(input.customers, 1);
   const saidi = Math.max(input.reliability.saidiHours, 0.1);
@@ -245,6 +288,56 @@ export function remainingUnmitigated(input: BusinessCaseInput, enabled: Readonly
   const shares = serviceShares(input.profile);
   const dropped = SERVICES.reduce((sum, service) => sum + (enabled.has(service.id) ? 0 : shares[service.id]), 0);
   return total * (RESIDUAL_SHARE + dropped);
+}
+
+const DROP_DRIVER: Record<ServiceId, string> = {
+  met: 'false-alarm / late mutual-aid staging',
+  lightning: 'missed lightning crew stand-downs',
+  gis: 'OMS radar and feeder-sequence gap',
+  skyguard: 'missed site-specific warnings',
+  load: 'peak-load forecast error',
+};
+
+export function exposureLedger(input: BusinessCaseInput, enabled: ReadonlySet<ServiceId>): ExposureLedger {
+  const exposure = modeledExposure(input);
+  const shares = serviceShares(input.profile);
+  const residualAmount = exposure.total * RESIDUAL_SHARE;
+  const droppedServices = SERVICES.filter((service) => !enabled.has(service.id));
+  const droppedAmounts = droppedServices.map((service) => exposure.total * shares[service.id]);
+  const total = residualAmount + droppedAmounts.reduce((sum, amount) => sum + amount, 0);
+  const displays = formatUsdParts([residualAmount, ...droppedAmounts], total);
+  const perilPct = Math.round(exposure.peril * 100);
+  return {
+    residual: {
+      id: 'residual',
+      label: 'Baseline residual weather risk',
+      note:
+        formatCustomers(exposure.customers) +
+        ' customers × ' +
+        exposure.saidi.toFixed(1) +
+        'h SAIDI × peril weight ' +
+        perilPct +
+        ' · ' +
+        (RESIDUAL_SHARE * 100).toFixed(0) +
+        '% of modeled exposure',
+      amount: residualAmount,
+      display: displays.parts[0] ?? formatUsd(residualAmount),
+    },
+    dropped: droppedServices.map((service, index) => ({
+      id: service.id,
+      label: service.name + ' dropped — ' + DROP_DRIVER[service.id],
+      note:
+        (shares[service.id] * 100).toFixed(1) +
+        '% of ' +
+        formatUsd(exposure.total) +
+        ' modeled exposure · customers, SAIDI, FEMA, NRI',
+      amount: droppedAmounts[index] ?? 0,
+      display: '+' + (displays.parts[index + 1] ?? formatUsd(droppedAmounts[index] ?? 0)),
+    })),
+    allActive: droppedServices.length === 0,
+    total,
+    totalDisplay: displays.total,
+  };
 }
 
 export function serviceValue(input: BusinessCaseInput, id: ServiceId) {
