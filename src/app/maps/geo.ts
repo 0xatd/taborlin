@@ -94,6 +94,82 @@ export function containsPoint(geometry: Geometry, lon: number, lat: number) {
   });
 }
 
+function orient(a: Coord, b: Coord, c: Coord) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function onSegment(a: Coord, b: Coord, c: Coord) {
+  return Math.min(a[0], b[0]) <= c[0] && c[0] <= Math.max(a[0], b[0]) && Math.min(a[1], b[1]) <= c[1] && c[1] <= Math.max(a[1], b[1]);
+}
+
+function segmentsIntersect(a: Coord, b: Coord, c: Coord, d: Coord) {
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  if (o1 === 0 && onSegment(a, b, c)) return true;
+  if (o2 === 0 && onSegment(a, b, d)) return true;
+  if (o3 === 0 && onSegment(c, d, a)) return true;
+  if (o4 === 0 && onSegment(c, d, b)) return true;
+  return o1 > 0 !== o2 > 0 && o3 > 0 !== o4 > 0;
+}
+
+export function geometryIntersectsBbox(geometry: Geometry, bbox: [number, number, number, number]) {
+  const [west, south, east, north] = bbox;
+  const rings = ringsOf(geometry).filter((ring) => ring.length > 1);
+  if (!rings.length) return false;
+
+  let geomWest = Infinity;
+  let geomSouth = Infinity;
+  let geomEast = -Infinity;
+  let geomNorth = -Infinity;
+  for (const ring of rings) {
+    for (const [lon, lat] of ring) {
+      geomWest = Math.min(geomWest, lon);
+      geomSouth = Math.min(geomSouth, lat);
+      geomEast = Math.max(geomEast, lon);
+      geomNorth = Math.max(geomNorth, lat);
+      if (lon >= west && lon <= east && lat >= south && lat <= north) return true;
+    }
+  }
+  if (geomEast < west || geomWest > east || geomNorth < south || geomSouth > north) return false;
+
+  const corners: Coord[] = [
+    [west, south],
+    [west, north],
+    [east, south],
+    [east, north],
+  ];
+  if (corners.some(([lon, lat]) => containsPoint(geometry, lon, lat))) return true;
+
+  const edges: [Coord, Coord][] = [
+    [
+      [west, south],
+      [east, south],
+    ],
+    [
+      [east, south],
+      [east, north],
+    ],
+    [
+      [east, north],
+      [west, north],
+    ],
+    [
+      [west, north],
+      [west, south],
+    ],
+  ];
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i += 1) {
+      for (const [start, end] of edges) {
+        if (segmentsIntersect(ring[i - 1], ring[i], start, end)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function containingArea(geometry: Geometry, lon: number, lat: number) {
   const hits = polygonsOf(geometry)
     .map((polygon) => polygon.filter((ring) => ring.length > 3)[0])
