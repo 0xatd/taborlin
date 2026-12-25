@@ -237,7 +237,17 @@ export function regionForControlArea(name: string): RegionId | null {
   if (value.includes('CALIFORNIA INDEPENDENT')) return 'caiso';
   if (value.includes('MIDCONTINENT') || value.includes('ELECTRIC ENERGY, INC')) return 'miso';
   if (value.includes('NEW YORK INDEPENDENT')) return 'nyiso';
-  if (value.includes('SOUTHWEST POWER') || value.includes('SOUTHWESTERN POWER')) return 'spp';
+  if (
+    value.includes('SOUTHWEST POWER') ||
+    value.includes('SOUTHWESTERN POWER') ||
+    value.includes('GRIDFORCE SOUTH') ||
+    value.includes('WAPA ROCKY') ||
+    value.includes('ROCKY MOUNTAIN REGION') ||
+    value.includes('UGP WEST') ||
+    value.includes('UPPER GREAT PLAINS')
+  ) {
+    return 'spp';
+  }
   if (value.includes('TENNESSEE VALLEY')) return 'serc';
   if (
     value.includes('FLORIDA') ||
@@ -265,7 +275,8 @@ export function regionForControlArea(name: string): RegionId | null {
     value.includes('GRANT COUNTY') ||
     value.includes('DOUGLAS COUNTY') ||
     value.includes('NORTHWESTERN ENERGY') ||
-    value.includes('NATURENER')
+    value.includes('NATURENER') ||
+    value.includes('GRIDFORCE ENERGY MANAGEMENT')
   ) {
     return 'nwpp';
   }
@@ -277,7 +288,6 @@ export function regionForControlArea(name: string): RegionId | null {
     value.includes('LOUISVILLE GAS') ||
     value.includes('ALCOA') ||
     value.includes('SOUTHEASTERN POWER') ||
-    value.includes('GRIDFORCE SOUTH') ||
     value.includes('ASSOCIATED ELECTRIC')
   ) {
     return 'serc';
@@ -285,33 +295,27 @@ export function regionForControlArea(name: string): RegionId | null {
   return 'west';
 }
 
-export function isOverlayControlArea(name: string) {
+export function isBlanketWapaRetail(name: string) {
   const value = name.toUpperCase();
-  return (
-    value.includes('WESTERN AREA POWER') ||
-    value.includes('SOUTHWESTERN POWER ADMINISTRATION') ||
-    value.includes('SOUTHEASTERN POWER ADMINISTRATION') ||
-    value.includes('BALANCING AUTHORITY OF NORTHERN CALIFORNIA') ||
-    value.includes('TURLOCK') ||
-    value.includes('GRIDFORCE ENERGY MANAGEMENT')
-  );
+  return value.includes('WAPA--') || (value.includes('WAPA') && value.includes('WESTERN AREA POWER ADMINISTRATION'));
 }
 
-export function controlAreaOutlineRank(name: string, regionId: RegionId) {
-  if (isOverlayControlArea(name)) return 1;
-  if (regionId === 'ercot') return 110;
-  if (regionId === 'caiso') return 108;
-  if (regionId === 'nyiso') return 106;
-  if (regionId === 'isone') return 104;
-  if (regionId === 'pjm') return 102;
-  if (regionId === 'spp') return 96;
-  if (regionId === 'miso') return 94;
-  if (regionId === 'frcc') return 80;
-  if (regionId === 'serc') return 75;
-  if (regionId === 'west') return 60;
-  if (name.toUpperCase().includes('BONNEVILLE')) return 40;
-  if (regionId === 'nwpp') return 50;
-  return 10;
+export function isSppWestControlArea(name: string) {
+  const value = name.toUpperCase();
+  return value.includes('ROCKY MOUNTAIN REGION') || value.includes('UGP WEST') || value.includes('UPPER GREAT PLAINS');
+}
+
+export function isSubordinateControlArea(name: string, peakLoad?: number | null) {
+  const value = name.toUpperCase();
+  if (
+    value.includes('WESTERN AREA POWER') ||
+    value.includes('SOUTHWESTERN POWER ADMINISTRATION') ||
+    value.includes('SOUTHEASTERN POWER ADMINISTRATION')
+  ) {
+    return true;
+  }
+  if (peakLoad == null || !Number.isFinite(peakLoad)) return false;
+  return peakLoad <= 0 || peakLoad <= -999999;
 }
 
 export function eiaRespondentRegion(code: string): RegionId | null {

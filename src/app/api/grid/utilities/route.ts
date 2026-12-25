@@ -8,7 +8,7 @@ const BASE =
 function pageUrl(offset: number) {
   const params = new URLSearchParams({
     where: '1=1',
-    outFields: 'OBJECTID_1,NAME,STATE,TYPE,CUSTOMERS,HOLDING_CO',
+    outFields: 'OBJECTID_1,NAME,STATE,TYPE,CUSTOMERS,HOLDING_CO,CNTRL_AREA',
     returnGeometry: 'true',
     maxAllowableOffset: '0.04',
     resultOffset: String(offset),

@@ -154,12 +154,40 @@ export function nearestPoints(target: Coord, lines: Coord[][], count: number) {
 export type PoolOutlineInput = {
   regionId: string;
   geometry: Geometry;
-  rank: number;
+  area?: number;
+  subordinate?: boolean;
 };
 
+export type RetailPoolInput = {
+  regionId: string;
+  geometry: Geometry;
+  area: number;
+};
+
+function snapCoord(value: number) {
+  return Math.round(value * 1e5) / 1e5;
+}
+
 function asPairRing(ring: Coord[]): Ring | null {
-  const cleaned = ring.filter((pair) => pair.length >= 2).map((pair) => [pair[0], pair[1]] as Pair);
+  const cleaned: Pair[] = [];
+  for (const pair of ring) {
+    if (pair.length < 2) continue;
+    const next: Pair = [snapCoord(pair[0]), snapCoord(pair[1])];
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || prev[0] !== next[0] || prev[1] !== next[1]) cleaned.push(next);
+  }
+  if (cleaned.length >= 2) {
+    const first = cleaned[0];
+    const last = cleaned[cleaned.length - 1];
+    if (first[0] !== last[0] || first[1] !== last[1]) cleaned.push([first[0], first[1]]);
+  }
   return cleaned.length >= 4 ? cleaned : null;
+}
+
+function cleanMultiPolygon(geom: MultiPolygon): MultiPolygon {
+  return geom
+    .map((polygon) => polygon.map((ring) => asPairRing(ring as Coord[])).filter((ring): ring is Ring => Boolean(ring)))
+    .filter((polygon) => polygon.length > 0);
 }
 
 function toClipMultiPolygon(geometry: Geometry): MultiPolygon {
@@ -168,21 +196,52 @@ function toClipMultiPolygon(geometry: Geometry): MultiPolygon {
     .filter((polygon): polygon is Polygon => polygon.length > 0);
 }
 
-function clipUnion(geoms: MultiPolygon[]): MultiPolygon {
-  const usable = geoms.filter((geom) => geom.length);
-  if (!usable.length) return [];
+function unionPair(left: MultiPolygon, right: MultiPolygon): MultiPolygon {
+  if (!left.length) return right;
+  if (!right.length) return left;
   try {
-    return polygonClipping.union(usable[0], ...usable.slice(1));
+    return polygonClipping.union(left, right);
   } catch {
-    let merged = usable[0];
-    for (const geom of usable.slice(1)) {
-      try {
-        merged = polygonClipping.union(merged, geom);
-      } catch {
-        merged = [...merged, ...geom];
+    return [...left, ...right];
+  }
+}
+
+function clipUnion(geoms: MultiPolygon[]): MultiPolygon {
+  let pending = geoms.filter((geom) => geom.length);
+  if (!pending.length) return [];
+  if (pending.length === 1) return pending[0];
+  try {
+    return cleanMultiPolygon(polygonClipping.union(pending[0], ...pending.slice(1)));
+  } catch {
+    while (pending.length > 1) {
+      const next: MultiPolygon[] = [];
+      for (let i = 0; i < pending.length; i += 4) {
+        const group = pending.slice(i, i + 4);
+        if (group.length === 1) {
+          next.push(group[0]);
+          continue;
+        }
+        try {
+          next.push(cleanMultiPolygon(polygonClipping.union(group[0], ...group.slice(1))));
+        } catch {
+          next.push(group.reduce((merged, geom) => unionPair(merged, geom)));
+        }
       }
+      if (next.length === pending.length) {
+        return next.reduce((merged, geom) => unionPair(merged, geom));
+      }
+      pending = next;
     }
-    return merged;
+    return pending[0] ?? [];
+  }
+}
+
+function clipIntersection(left: MultiPolygon, right: MultiPolygon): MultiPolygon {
+  if (!left.length || !right.length) return [];
+  try {
+    return cleanMultiPolygon(polygonClipping.intersection(left, right));
+  } catch {
+    return [];
   }
 }
 
@@ -191,12 +250,12 @@ function clipDifference(subject: MultiPolygon, clips: MultiPolygon[]): MultiPoly
   const usable = clips.filter((geom) => geom.length);
   if (!usable.length) return subject;
   try {
-    return polygonClipping.difference(subject, ...usable);
+    return cleanMultiPolygon(polygonClipping.difference(subject, ...usable));
   } catch {
     let next = subject;
     for (const clip of usable) {
       try {
-        next = polygonClipping.difference(next, clip);
+        next = cleanMultiPolygon(polygonClipping.difference(next, clip));
       } catch {
         // Keep the last valid exclusive shape if one clip fails.
       }
@@ -227,6 +286,30 @@ function ringInteriorPoint(ring: Ring): Coord | null {
   return [ring[0][0], ring[0][1]];
 }
 
+function ringAreaKm2(ring: Ring) {
+  if (ring.length < 4) return 0;
+  let area = 0;
+  let lat = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    lat += ring[i][1];
+  }
+  const meanLat = lat / ring.length;
+  const kmPerDegLat = 110.574;
+  const kmPerDegLon = 111.32 * Math.cos((meanLat * Math.PI) / 180);
+  return (Math.abs(area) / 2) * kmPerDegLat * kmPerDegLon;
+}
+
+function polygonAreaKm2(polygon: Polygon) {
+  const [outer, ...holes] = polygon;
+  if (!outer) return 0;
+  return Math.max(0, ringAreaKm2(outer) - holes.reduce((sum, hole) => sum + ringAreaKm2(hole), 0));
+}
+
+export function geometryArea(geometry: Geometry) {
+  return toClipMultiPolygon(geometry).reduce((sum, polygon) => sum + polygonAreaKm2(polygon), 0);
+}
+
 function fillUnclaimedHoles(exclusive: Map<string, MultiPolygon>) {
   for (const [regionId, geometry] of exclusive) {
     exclusive.set(
@@ -235,6 +318,7 @@ function fillUnclaimedHoles(exclusive: Map<string, MultiPolygon>) {
         const [outer, ...holes] = polygon;
         if (!outer) return polygon;
         const kept = holes.filter((hole) => {
+          if (ringAreaKm2(hole) < 5) return false;
           const point = ringInteriorPoint(hole);
           if (!point) return false;
           return [...exclusive.entries()].some(
@@ -251,34 +335,156 @@ function fillUnclaimedHoles(exclusive: Map<string, MultiPolygon>) {
   }
 }
 
-export function exclusivePoolPolygons(items: PoolOutlineInput[]): PoolPolygon[] {
-  const grouped = new Map<string, { rank: number; geoms: MultiPolygon[] }>();
-  for (const item of items) {
-    const geom = toClipMultiPolygon(item.geometry);
+function multiPolygonBox(geom: MultiPolygon): [number, number, number, number] | null {
+  let minLon = Infinity;
+  let minLat = Infinity;
+  let maxLon = -Infinity;
+  let maxLat = -Infinity;
+  for (const polygon of geom) {
+    for (const ring of polygon) {
+      for (const [lon, lat] of ring) {
+        minLon = Math.min(minLon, lon);
+        minLat = Math.min(minLat, lat);
+        maxLon = Math.max(maxLon, lon);
+        maxLat = Math.max(maxLat, lat);
+      }
+    }
+  }
+  if (!Number.isFinite(minLon)) return null;
+  return [minLon, minLat, maxLon, maxLat];
+}
+
+function boxesOverlap(a: [number, number, number, number], b: [number, number, number, number]) {
+  return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+}
+
+function claimPieces(
+  pieces: { regionId: string; geom: MultiPolygon; area: number }[],
+  claimed: { geom: MultiPolygon; box: [number, number, number, number] }[],
+  grouped: Map<string, MultiPolygon[]>,
+) {
+  for (const piece of pieces) {
+    const box = multiPolygonBox(piece.geom);
+    if (!box) continue;
+    const clips = claimed.filter((item) => boxesOverlap(box, item.box)).map((item) => item.geom);
+    const geom = cleanMultiPolygon(clipDifference(piece.geom, clips));
     if (!geom.length) continue;
-    const current = grouped.get(item.regionId) ?? { rank: item.rank, geoms: [] };
-    current.rank = Math.max(current.rank, item.rank);
-    current.geoms.push(geom);
-    grouped.set(item.regionId, current);
+    const list = grouped.get(piece.regionId) ?? [];
+    list.push(geom);
+    grouped.set(piece.regionId, list);
+    claimed.push({ geom: piece.geom, box });
+  }
+}
+
+export function exclusivePoolPolygons(items: PoolOutlineInput[], retails: RetailPoolInput[] = []): PoolPolygon[] {
+  const baPieces = items
+    .map((item) => ({
+      regionId: item.regionId,
+      geom: toClipMultiPolygon(item.geometry),
+      area: item.area && item.area > 0 ? item.area : geometryArea(item.geometry),
+      subordinate: Boolean(item.subordinate),
+      box: null as [number, number, number, number] | null,
+    }))
+    .filter((item) => item.geom.length && item.regionId)
+    .map((item) => ({ ...item, box: multiPolygonBox(item.geom) }));
+
+  const grouped = new Map<string, MultiPolygon[]>();
+  const claimed: { geom: MultiPolygon; box: [number, number, number, number] }[] = [];
+  claimPieces(
+    baPieces.filter((item) => !item.subordinate).sort((a, b) => a.area - b.area),
+    claimed,
+    grouped,
+  );
+  claimPieces(
+    baPieces.filter((item) => item.subordinate).sort((a, b) => a.area - b.area),
+    claimed,
+    grouped,
+  );
+
+  const retailPieces = retails
+    .map((item) => ({
+      regionId: item.regionId,
+      geom: toClipMultiPolygon(item.geometry),
+      area: item.area > 0 ? item.area : geometryArea(item.geometry),
+      box: null as [number, number, number, number] | null,
+    }))
+    .filter((item) => item.geom.length && item.regionId)
+    .map((item) => ({ ...item, box: multiPolygonBox(item.geom) }))
+    .sort((a, b) => a.area - b.area);
+
+  const conflicts: MultiPolygon[] = [];
+  for (let i = 0; i < baPieces.length; i += 1) {
+    for (let j = i + 1; j < baPieces.length; j += 1) {
+      const left = baPieces[i];
+      const right = baPieces[j];
+      if (!left.box || !right.box || !boxesOverlap(left.box, right.box)) continue;
+      if (left.regionId === right.regionId && left.subordinate === right.subordinate) continue;
+      const overlap = clipIntersection(left.geom, right.geom);
+      if (overlap.length) conflicts.push(overlap);
+    }
+  }
+  const conflictLand = clipUnion(conflicts);
+
+  if (conflictLand.length && retailPieces.length) {
+    for (const [regionId, geoms] of grouped) {
+      grouped.set(
+        regionId,
+        geoms.map((geom) => clipDifference(geom, [conflictLand])).filter((geom) => geom.length),
+      );
+    }
+    const conflictBox = multiPolygonBox(conflictLand);
+    const splitClaimed: { geom: MultiPolygon; box: [number, number, number, number] }[] = [];
+    for (const retail of retailPieces) {
+      if (!retail.box || !conflictBox || !boxesOverlap(retail.box, conflictBox)) continue;
+      const piece = clipIntersection(retail.geom, conflictLand);
+      if (!piece.length) continue;
+      const pieceBox = multiPolygonBox(piece);
+      if (!pieceBox) continue;
+      const clips = splitClaimed.filter((item) => boxesOverlap(pieceBox, item.box)).map((item) => item.geom);
+      const exclusivePiece = clipDifference(piece, clips);
+      if (!exclusivePiece.length) continue;
+      const list = grouped.get(retail.regionId) ?? [];
+      list.push(exclusivePiece);
+      grouped.set(retail.regionId, list);
+      splitClaimed.push({ geom: piece, box: pieceBox });
+    }
+    const splitLand = clipUnion(splitClaimed.map((item) => item.geom));
+    const leftover = clipDifference(conflictLand, splitLand.length ? [splitLand] : []);
+    if (leftover.length) {
+      const leftoverClaimed: { geom: MultiPolygon; box: [number, number, number, number] }[] = [];
+      for (const ba of [...baPieces].sort((a, b) => Number(a.subordinate) - Number(b.subordinate) || a.area - b.area)) {
+        if (!ba.box || !conflictBox || !boxesOverlap(ba.box, conflictBox)) continue;
+        const piece = clipIntersection(ba.geom, leftover);
+        if (!piece.length) continue;
+        const pieceBox = multiPolygonBox(piece);
+        if (!pieceBox) continue;
+        const clips = leftoverClaimed.filter((item) => boxesOverlap(pieceBox, item.box)).map((item) => item.geom);
+        const exclusivePiece = clipDifference(piece, clips);
+        if (!exclusivePiece.length) continue;
+        const list = grouped.get(ba.regionId) ?? [];
+        list.push(exclusivePiece);
+        grouped.set(ba.regionId, list);
+        leftoverClaimed.push({ geom: piece, box: pieceBox });
+      }
+    }
   }
 
-  const unions = new Map<string, MultiPolygon>();
-  for (const [regionId, group] of grouped) {
-    unions.set(regionId, clipUnion(group.geoms));
-  }
-
-  const order = [...grouped.entries()].sort((a, b) => b[1].rank - a[1].rank);
-  const claimed: MultiPolygon[] = [];
   const exclusive = new Map<string, MultiPolygon>();
-  for (const [regionId] of order) {
-    const exclusiveGeom = clipDifference(unions.get(regionId) ?? [], claimed);
-    exclusive.set(regionId, exclusiveGeom);
-    if (exclusiveGeom.length) claimed.push(exclusiveGeom);
+  for (const [regionId, geoms] of grouped) {
+    exclusive.set(regionId, clipUnion(geoms.filter((geom) => geom.length)));
   }
 
-  fillUnclaimedHoles(exclusive);
+  const cleaned = new Map<string, MultiPolygon>();
+  const taken: MultiPolygon[] = [];
+  for (const [regionId, geometry] of exclusive) {
+    const exclusiveGeom = cleanMultiPolygon(clipDifference(geometry, taken));
+    cleaned.set(regionId, exclusiveGeom);
+    if (exclusiveGeom.length) taken.push(exclusiveGeom);
+  }
 
-  return [...exclusive.entries()]
+  fillUnclaimedHoles(cleaned);
+
+  return [...cleaned.entries()]
     .filter(([, geometry]) => geometry.length)
     .map(([regionId, coordinates]) => ({
       regionId,

@@ -20,8 +20,7 @@ import {
   isoWash,
   priceStats,
   regionForControlArea,
-  controlAreaOutlineRank,
-  isOverlayControlArea,
+  isSubordinateControlArea,
   regionForPoint,
   sourceLabel,
   type EnergyFlowPayload,
@@ -32,7 +31,7 @@ import {
 import { FlowArcs } from './flowArcs';
 import { METRO_HUBS } from './flowCorridors';
 import { degreeDays, historicalPayload, historyLabel, simulatePayload, type HubWeather, type SimControls } from './gridModes';
-import { containingArea, containsPoint, exclusivePoolPolygons, geometryCentroid, type Coord } from './geo';
+import { containingArea, containsPoint, geometryCentroid, type Coord, type PoolPolygon } from './geo';
 import { solarFactor, solveDcPowerFlow, type DcBranchFlow } from './dcpf';
 import {
   billSplit,
@@ -634,8 +633,7 @@ export function EnergyFlowMap() {
               ...feature.properties,
               regionId,
               fill,
-              overlay: isOverlayControlArea(name) ? 1 : 0,
-              outlineRank: controlAreaOutlineRank(name, regionId),
+              overlay: isSubordinateControlArea(name, Number(feature.properties.PEAK_LOAD)) ? 1 : 0,
               excess: region && isExcessPrice(region.priceMwh) ? 1 : 0,
               isolated: regionId === 'ercot' ? 1 : 0,
               dollars: region?.dollarsPerHour ?? 0,
@@ -745,23 +743,16 @@ export function EnergyFlowMap() {
     return () => window.clearTimeout(timer);
   }, [feeders, lines, plants, utilityAreas, viewPayload]);
 
-  const poolGeometry = useMemo(() => {
-    if (!areas) return null;
-    return exclusivePoolPolygons(
-      areas.features.flatMap((feature) => {
-        const name = String(feature.properties.NAME ?? '');
-        const regionId = regionForControlArea(name);
-        if (!regionId) return [];
-        return [
-          {
-            regionId,
-            geometry: feature.geometry,
-            rank: controlAreaOutlineRank(name, regionId),
-          },
-        ];
-      }),
-    );
-  }, [areas]);
+  const [poolGeometry, setPoolGeometry] = useState<PoolPolygon[] | null>(null);
+  useEffect(() => {
+    if (!areas || !utilities) return;
+    const worker = new Worker(new URL('./poolWorker.ts', import.meta.url));
+    worker.onmessage = (event: MessageEvent<PoolPolygon[]>) => {
+      setPoolGeometry(event.data);
+    };
+    worker.postMessage({ areas: areas.features, utilities: utilities.features });
+    return () => worker.terminate();
+  }, [areas, utilities]);
 
   const powerPools = useMemo(() => {
     if (!poolGeometry) return null;
