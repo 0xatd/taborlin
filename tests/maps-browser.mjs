@@ -188,3 +188,27 @@ test('the directory opens the wind map and the grid map', async (t) => {
   await page.getByRole('link', { name: '← /maps' }).click();
   await page.waitForURL(base + '/maps');
 });
+
+test('utility weather risk brief opens for pge', async (t) => {
+  const page = await visit(t, '/maps/us-grid/pge');
+  await page.locator('.brief-shell').waitFor();
+  await page.getByRole('link', { name: '← /maps/us-grid' }).waitFor();
+  await page.getByLabel('Utility search').waitFor();
+  await page.getByRole('button', { name: 'Share', exact: true }).waitFor();
+  await page.locator('.brief-id h1').waitFor();
+  await page.waitForFunction(() => {
+    const title = document.querySelector('.brief-id h1')?.textContent ?? '';
+    return /pacific gas/i.test(title);
+  });
+  assert.match(await page.locator('.brief-badge').innerText(), /IOU/);
+  await page.locator('.brief-map-canvas canvas').waitFor();
+  await page.getByText('Past weather impact').waitFor();
+  await page.getByText('Weather risk').waitFor();
+  await page.locator('.brief-bar').filter({ hasText: 'Fire' }).waitFor();
+  await page.getByText('AccuWeather stack').waitFor();
+  await page.getByText('Precision Fire-Weather & Wind-Gust Feeds').waitFor();
+  const fire = Number(await page.locator('.brief-bar').filter({ hasText: 'Fire' }).locator('em').innerText());
+  const hurricane = Number(await page.locator('.brief-bar').filter({ hasText: 'Hurricane' }).locator('em').innerText());
+  assert.ok(fire >= 70, `PG&E fire risk should spike, got ${fire}`);
+  assert.ok(hurricane <= 25, `PG&E hurricane risk should stay low, got ${hurricane}`);
+});

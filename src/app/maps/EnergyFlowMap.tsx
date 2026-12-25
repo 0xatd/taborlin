@@ -46,6 +46,7 @@ import {
   type ColorMode,
 } from './economics';
 import { readShareView, shareHref, writeShareView } from './mapShare';
+import { briefHref } from './us-grid/utilityIdentity';
 
 type Geometry = {
   type?: string;
@@ -2107,6 +2108,12 @@ export function EnergyFlowMap() {
                 {utilityRegion.short}
               </button>
             )}
+            <Link
+              href={briefHref(String(selectedUtility.properties.NAME ?? ''), String(selectedUtility.properties.STATE ?? ''))}
+              className="energy-brief-link"
+            >
+              Risk Brief →
+            </Link>
           </aside>
         )}
         {selectedCorridor && (

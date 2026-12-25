@@ -1,0 +1,300 @@
+import { containsPoint, geometryCentroid, type Coord } from '../geo';
+import nriCounties from './data/nri-counties.json';
+import eiaReliability from './data/eia-reliability.json';
+import stateWeather from './data/state-weather.json';
+
+export type Geometry = { type?: string; coordinates?: unknown };
+
+export type PerilKey = 'wind' | 'ice' | 'hurricane' | 'heat' | 'fire';
+
+export type RiskProfile = Record<PerilKey, number>;
+
+export type AccuProduct = {
+  name: string;
+  tag: string;
+};
+
+export type ReliabilityStat = {
+  saidiHours: number;
+  usAvgHours: number;
+  year: number;
+  scope: 'utility' | 'state';
+  label: string;
+};
+
+type NriCounty = {
+  fips: string;
+  st: string;
+  lon: number;
+  lat: number;
+  hurricane: number | null;
+  fire: number | null;
+  heat: number | null;
+  wind: number | null;
+  ice: number | null;
+  tornado: number | null;
+  winter: number | null;
+  hurricaneFreq: number | null;
+  fireFreq: number | null;
+  heatFreq: number | null;
+  windFreq: number | null;
+  iceFreq: number | null;
+  tornadoFreq: number | null;
+  winterFreq: number | null;
+};
+
+type EiaUtility = {
+  id: string;
+  name: string;
+  state: string;
+  saidiMin: number;
+  customers: number | null;
+};
+
+const COUNTIES = nriCounties as NriCounty[];
+const EIA = eiaReliability as {
+  year: number;
+  usAvgSaidiMin: number;
+  stateAvgSaidiMin: Record<string, number>;
+  utilities: EiaUtility[];
+};
+const WEATHER = stateWeather as {
+  window: string;
+  states: Record<string, { count: number; recent: { title: string; type: string; year: string }[] }>;
+};
+
+const PERILS: PerilKey[] = ['wind', 'ice', 'hurricane', 'heat', 'fire'];
+
+const BENCHMARKS: Record<string, string[]> = {
+  CA: ['Camp Fire 2018', 'PSPS 2019', 'Heat 2022'],
+  TX: ['Harvey 2017', 'Uri 2021', 'Beryl 2024'],
+  MI: ['Ice 2013', 'Wind 2021', 'Ice 2025'],
+  FL: ['Irma 2017', 'Ian 2022', 'Milton 2024'],
+  LA: ['Laura 2020', 'Ida 2021', 'Francine 2024'],
+  NY: ['Sandy 2012', 'Isaias 2020'],
+  NC: ['Florence 2018', 'Helene 2024'],
+  SC: ['Florence 2018', 'Helene 2024'],
+  NJ: ['Sandy 2012', 'Ida 2021'],
+  PR: ['Maria 2017', 'Fiona 2022'],
+  OR: ['Ice 2021', 'Heat 2021'],
+  WA: ['Heat 2021', 'Bomb cyclone 2024'],
+  IL: ['Polar vortex 2019', 'Derecho 2020'],
+  OH: ['Derecho 2012', 'Winter 2022'],
+  GA: ['Irma 2017', 'Helene 2024'],
+  AL: ['Sally 2020', 'Zeta 2020'],
+  MS: ['Ida 2021', 'Ice 2024'],
+  OK: ['Ice 2020', 'Winter 2021'],
+  CO: ['Bomb cyclone 2019', 'Marshall 2021'],
+  AZ: ['Heat 2023', 'Heat 2024'],
+  NV: ['Heat 2024'],
+  MA: ['Blizzard 2015', 'Flood 2023'],
+  PA: ['Sandy 2012', 'Ida 2021'],
+};
+
+function clamp(value: number) {
+  return Math.max(0, Math.min(100, value));
+}
+
+function nz(value: number | null | undefined) {
+  return value == null || !Number.isFinite(value) ? 0 : value;
+}
+
+function percentileCap(key: keyof NriCounty, fallback: number) {
+  const values = COUNTIES.map((row) => row[key]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value)).sort((a, b) => a - b);
+  if (!values.length) return fallback;
+  return values[Math.min(values.length - 1, Math.floor(values.length * 0.95))] || fallback;
+}
+
+const WIND_FREQ_P95 = percentileCap('windFreq', 6.2);
+const HEAT_FREQ_P95 = percentileCap('heatFreq', 17.8);
+
+export function scoreCounty(county: NriCounty): RiskProfile {
+  const fire = nz(county.fire) * (0.28 + 0.72 * Math.min(1, nz(county.fireFreq) / 0.0045));
+  const iceBase = nz(county.ice ?? county.winter);
+  const ice = iceBase * Math.min(1, nz(county.winterFreq) / 9);
+  const wind = 0.72 * nz(county.wind) + 0.28 * Math.min(100, (nz(county.windFreq) / WIND_FREQ_P95) * 100);
+  const heat = 0.42 * nz(county.heat) + 0.58 * Math.min(100, (nz(county.heatFreq) / HEAT_FREQ_P95) * 100);
+  return {
+    wind: Math.round(clamp(wind)),
+    ice: Math.round(clamp(ice)),
+    hurricane: Math.round(clamp(nz(county.hurricane))),
+    heat: Math.round(clamp(heat)),
+    fire: Math.round(clamp(fire)),
+  };
+}
+
+function averageProfile(rows: RiskProfile[]): RiskProfile {
+  const totals: RiskProfile = { wind: 0, ice: 0, hurricane: 0, heat: 0, fire: 0 };
+  for (const row of rows) {
+    for (const key of PERILS) totals[key] += row[key];
+  }
+  const n = Math.max(1, rows.length);
+  return {
+    wind: Math.round(totals.wind / n),
+    ice: Math.round(totals.ice / n),
+    hurricane: Math.round(totals.hurricane / n),
+    heat: Math.round(totals.heat / n),
+    fire: Math.round(totals.fire / n),
+  };
+}
+
+export function geometryBbox(geometry: Geometry): [number, number, number, number] | null {
+  const coords: Coord[] = [];
+  const walk = (value: unknown) => {
+    if (!Array.isArray(value) || !value.length) return;
+    if (typeof value[0] === 'number' && typeof value[1] === 'number') {
+      coords.push([value[0], value[1]]);
+      return;
+    }
+    for (const child of value) walk(child);
+  };
+  walk(geometry.coordinates);
+  if (!coords.length) return null;
+  let west = Infinity;
+  let south = Infinity;
+  let east = -Infinity;
+  let north = -Infinity;
+  for (const [lon, lat] of coords) {
+    west = Math.min(west, lon);
+    south = Math.min(south, lat);
+    east = Math.max(east, lon);
+    north = Math.max(north, lat);
+  }
+  return [west, south, east, north];
+}
+
+function countiesForFootprint(geometry: Geometry, state: string) {
+  const bbox = geometryBbox(geometry);
+  const inState = COUNTIES.filter((county) => !state || county.st === state || !bbox);
+  const pool = bbox
+    ? inState.filter((county) => county.lon >= bbox[0] - 0.4 && county.lon <= bbox[2] + 0.4 && county.lat >= bbox[1] - 0.4 && county.lat <= bbox[3] + 0.4)
+    : inState;
+  const inside = pool.filter((county) => containsPoint(geometry, county.lon, county.lat));
+  if (inside.length) return inside;
+  const centroid = geometryCentroid(geometry);
+  if (centroid) {
+    const nearest = [...pool].sort((a, b) => {
+      const da = (a.lon - centroid[0]) ** 2 + (a.lat - centroid[1]) ** 2;
+      const db = (b.lon - centroid[0]) ** 2 + (b.lat - centroid[1]) ** 2;
+      return da - db;
+    })[0];
+    if (nearest) return [nearest];
+  }
+  const stateRows = COUNTIES.filter((county) => county.st === state);
+  return stateRows.length ? stateRows : COUNTIES.slice(0, 1);
+}
+
+export function riskForFootprint(geometry: Geometry, state: string): { profile: RiskProfile; counties: number; source: string } {
+  const counties = countiesForFootprint(geometry, state);
+  return {
+    profile: averageProfile(counties.map(scoreCounty)),
+    counties: counties.length,
+    source: 'FEMA NRI',
+  };
+}
+
+function normalizeName(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(the|company|co|corp|corporation|llc|inc|lp|ltd|plc)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function customersForUtility(name: string, state: string) {
+  const match = matchEiaUtility(name, state);
+  return match?.customers && match.customers > 0 ? match.customers : 0;
+}
+
+function matchEiaUtility(name: string, state: string) {
+  const needle = normalizeName(name);
+  const pool = EIA.utilities.filter((row) => row.state === state);
+  const exact = pool.find((row) => normalizeName(row.name) === needle);
+  return (
+    exact ??
+    pool.find((row) => {
+      const other = normalizeName(row.name);
+      return other.includes(needle) || needle.includes(other);
+    }) ??
+    null
+  );
+}
+
+export function reliabilityForUtility(name: string, state: string): ReliabilityStat {
+  const partial = matchEiaUtility(name, state);
+  const usAvgHours = EIA.usAvgSaidiMin / 60;
+  if (partial) {
+    return {
+      saidiHours: partial.saidiMin / 60,
+      usAvgHours,
+      year: EIA.year,
+      scope: 'utility',
+      label: 'EIA-861 ' + EIA.year,
+    };
+  }
+  const stateMin = EIA.stateAvgSaidiMin[state];
+  return {
+    saidiHours: (stateMin ?? EIA.usAvgSaidiMin) / 60,
+    usAvgHours,
+    year: EIA.year,
+    scope: 'state',
+    label: stateMin ? 'State avg · EIA-861 ' + EIA.year : 'US avg · EIA-861 ' + EIA.year,
+  };
+}
+
+export function disturbancesForState(state: string) {
+  const row = WEATHER.states[state];
+  return {
+    count: row?.count ?? 0,
+    window: WEATHER.window,
+    source: 'FEMA',
+    events: BENCHMARKS[state] ?? (row?.recent ?? []).slice(0, 3).map((item) => item.title.split(',')[0] + ' ' + item.year),
+  };
+}
+
+export function recommendStack(profile: RiskProfile, renewableMw: number): AccuProduct[] {
+  const ranked: { product: AccuProduct; score: number }[] = [];
+  const storm = Math.max(profile.wind, profile.ice, profile.hurricane);
+  if (storm >= 48) {
+    ranked.push({
+      score: storm,
+      product: { name: 'Storm-Ops Alerting & Outage Prediction', tag: 'Crew staging · mutual aid · restoration ETA' },
+    });
+  }
+  if (profile.heat >= 50 || profile.ice >= 55) {
+    ranked.push({
+      score: Math.max(profile.heat, profile.ice),
+      product: { name: 'Hyperlocal Temp, HDD/CDD & Load Forecasting APIs', tag: 'Peak-load accuracy · hedge timing' },
+    });
+  }
+  if (profile.fire >= 55) {
+    ranked.push({
+      score: profile.fire,
+      product: { name: 'Precision Fire-Weather & Wind-Gust Feeds', tag: 'PSPS targeting · ignition-risk watch' },
+    });
+  }
+  if (renewableMw >= 180) {
+    ranked.push({
+      score: Math.min(96, 50 + renewableMw / 40),
+      product: { name: 'Solar Irradiance & Wind Generation Forecasting', tag: 'Net-load ramps · renewable dispatch' },
+    });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  const picked = ranked.slice(0, 4).map((item) => item.product);
+  if (picked.length >= 2) return picked;
+  const fallback: AccuProduct[] = [
+    { name: 'Storm-Ops Alerting & Outage Prediction', tag: 'Crew staging · mutual aid · restoration ETA' },
+    { name: 'Hyperlocal Temp, HDD/CDD & Load Forecasting APIs', tag: 'Peak-load accuracy · hedge timing' },
+  ];
+  for (const item of fallback) {
+    if (picked.length >= 2) break;
+    if (!picked.some((row) => row.name === item.name)) picked.push(item);
+  }
+  return picked;
+}
+
+export function topPerils(profile: RiskProfile) {
+  return [...PERILS].sort((a, b) => profile[b] - profile[a]);
+}
