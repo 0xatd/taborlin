@@ -202,6 +202,42 @@ test('utility weather risk brief opens for pge', async (t) => {
   });
   assert.match(await page.locator('.brief-badge').innerText(), /IOU/);
   await page.locator('.brief-map-canvas canvas').waitFor();
+  const legend = page.locator('.brief-legend');
+  await legend.waitFor();
+  assert.match(await legend.innerText(), /GRID/i);
+  assert.match(await legend.innerText(), /Territory/);
+  assert.match(await legend.innerText(), /230 kV\+ backbone/);
+  assert.match(await legend.innerText(), /69–161 kV feeders/);
+  assert.match(await legend.innerText(), /NWS alerts/);
+  assert.match(await legend.innerText(), /PLANTS/i);
+  assert.match(await legend.innerText(), /Nuclear/);
+  assert.match(await legend.innerText(), /Gas/);
+  assert.match(await legend.innerText(), /Hydro/);
+  assert.match(await legend.innerText(), /Wind/);
+  assert.match(await legend.innerText(), /Solar/);
+  assert.match(await legend.innerText(), /Coal/);
+  assert.match(await legend.innerText(), /Other/);
+  assert.equal(await legend.locator('.brief-fuel-dots').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 2);
+  const overlay = await page.evaluate(() => {
+    const map = document.querySelector('.brief-map')?.getBoundingClientRect();
+    const legendBox = document.querySelector('.brief-legend')?.getBoundingClientRect();
+    const attrib = document.querySelector('.maplibregl-ctrl-attrib, .mapboxgl-ctrl-attrib')?.getBoundingClientRect();
+    return {
+      legendTop: legendBox && map ? legendBox.top - map.top : -1,
+      legendLeft: legendBox && map ? legendBox.left - map.left : -1,
+      overlapsAttrib: Boolean(
+        legendBox &&
+          attrib &&
+          legendBox.left < attrib.right &&
+          legendBox.right > attrib.left &&
+          legendBox.top < attrib.bottom &&
+          legendBox.bottom > attrib.top,
+      ),
+    };
+  });
+  assert.ok(overlay.legendTop >= 0 && overlay.legendTop <= 16, `legend should sit in the map corner, got top ${overlay.legendTop}`);
+  assert.ok(overlay.legendLeft >= 0 && overlay.legendLeft <= 16, `legend should sit in the map corner, got left ${overlay.legendLeft}`);
+  assert.equal(overlay.overlapsAttrib, false);
   await page.getByText('Past weather impact').waitFor();
   await page.getByText('Weather risk').waitFor();
   await page.locator('.brief-bar').filter({ hasText: 'Fire' }).waitFor();

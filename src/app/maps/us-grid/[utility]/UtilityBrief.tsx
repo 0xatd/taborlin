@@ -12,6 +12,7 @@ import {
   searchUtilities,
   type UtilityRecord,
 } from '../utilityIdentity';
+import { hexAlpha, plantFuelSwatches, utilityMapPaint } from '../utilityMapStyle';
 import type { AccuProduct, PerilKey, ReliabilityStat, RiskProfile } from '../utilityRisk';
 
 type Geometry = { type?: string; coordinates?: unknown };
@@ -141,13 +142,17 @@ export function UtilityBrief({ slug }: { slug: string }) {
           id: 'territory-fill',
           type: 'fill',
           source: 'territory',
-          paint: { 'fill-color': '#6aa8c4', 'fill-opacity': 0.28 },
+          paint: { 'fill-color': utilityMapPaint.territoryFill, 'fill-opacity': utilityMapPaint.territoryFillOpacity },
         });
         next.addLayer({
           id: 'territory-line',
           type: 'line',
           source: 'territory',
-          paint: { 'line-color': '#d7eef6', 'line-width': 1.6, 'line-opacity': 0.9 },
+          paint: {
+            'line-color': utilityMapPaint.territoryLine,
+            'line-width': utilityMapPaint.territoryLineWidth,
+            'line-opacity': utilityMapPaint.territoryLineOpacity,
+          },
         });
         next.fitBounds(
           [
@@ -193,7 +198,11 @@ export function UtilityBrief({ slug }: { slug: string }) {
               id: 'feeders',
               type: 'line',
               source: 'feeders',
-              paint: { 'line-color': '#8aa0b3', 'line-width': 0.7, 'line-opacity': 0.42 },
+              paint: {
+                'line-color': utilityMapPaint.feeders,
+                'line-width': utilityMapPaint.feedersWidth,
+                'line-opacity': utilityMapPaint.feedersOpacity,
+              },
             },
             'territory-line',
           );
@@ -214,7 +223,11 @@ export function UtilityBrief({ slug }: { slug: string }) {
               id: 'lines',
               type: 'line',
               source: 'lines',
-              paint: { 'line-color': '#c49a5c', 'line-width': 1.2, 'line-opacity': 0.78 },
+              paint: {
+                'line-color': utilityMapPaint.transmission,
+                'line-width': utilityMapPaint.transmissionWidth,
+                'line-opacity': utilityMapPaint.transmissionOpacity,
+              },
             },
             'territory-line',
           );
@@ -241,9 +254,9 @@ export function UtilityBrief({ slug }: { slug: string }) {
         paint: {
           'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 100, 2.4, 800, 4.2, 2500, 6],
           'circle-color': ['get', 'color'],
-          'circle-opacity': 0.88,
-          'circle-stroke-width': 0.6,
-          'circle-stroke-color': '#0b1016',
+          'circle-opacity': utilityMapPaint.plantOpacity,
+          'circle-stroke-width': utilityMapPaint.plantStrokeWidth,
+          'circle-stroke-color': utilityMapPaint.plantStroke,
         },
       });
     }
@@ -265,13 +278,17 @@ export function UtilityBrief({ slug }: { slug: string }) {
             id: 'alert-fill',
             type: 'fill',
             source: 'alerts',
-            paint: { 'fill-color': '#d08a70', 'fill-opacity': 0.32 },
+            paint: { 'fill-color': utilityMapPaint.alertFill, 'fill-opacity': utilityMapPaint.alertFillOpacity },
           });
           mapRef.current.addLayer({
             id: 'alert-line',
             type: 'line',
             source: 'alerts',
-            paint: { 'line-color': '#f0c2b0', 'line-width': 1.4, 'line-opacity': 0.9 },
+            paint: {
+              'line-color': utilityMapPaint.alertLine,
+              'line-width': utilityMapPaint.alertLineWidth,
+              'line-opacity': utilityMapPaint.alertLineOpacity,
+            },
           });
         }
       })
@@ -358,6 +375,72 @@ export function UtilityBrief({ slug }: { slug: string }) {
       <div className="brief-body">
         <div className="brief-map">
           <div ref={mapNode} className="brief-map-canvas" />
+          <aside className="brief-legend" aria-label="Map assets">
+            <section>
+              <p className="brief-legend-kicker">Grid</p>
+              <ul className="brief-legend-rows">
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-area"
+                    style={{
+                      background: hexAlpha(utilityMapPaint.territoryFill, utilityMapPaint.territoryFillOpacity),
+                      borderColor: hexAlpha(utilityMapPaint.territoryLine, utilityMapPaint.territoryLineOpacity),
+                      borderWidth: utilityMapPaint.territoryLineWidth,
+                    }}
+                  />
+                  Territory
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-line"
+                    style={{
+                      borderTopColor: hexAlpha(utilityMapPaint.transmission, utilityMapPaint.transmissionOpacity),
+                      borderTopWidth: utilityMapPaint.transmissionWidth,
+                    }}
+                  />
+                  230 kV+ backbone
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-line"
+                    style={{
+                      borderTopColor: hexAlpha(utilityMapPaint.feeders, utilityMapPaint.feedersOpacity),
+                      borderTopWidth: utilityMapPaint.feedersWidth,
+                    }}
+                  />
+                  69–161 kV feeders
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-area"
+                    style={{
+                      background: hexAlpha(utilityMapPaint.alertFill, utilityMapPaint.alertFillOpacity),
+                      borderColor: hexAlpha(utilityMapPaint.alertLine, utilityMapPaint.alertLineOpacity),
+                      borderWidth: utilityMapPaint.alertLineWidth,
+                    }}
+                  />
+                  NWS alerts
+                </li>
+              </ul>
+            </section>
+            <section>
+              <p className="brief-legend-kicker">Plants</p>
+              <ul className="brief-fuel-dots">
+                {plantFuelSwatches.map((fuel) => (
+                  <li key={fuel.fuel}>
+                    <i
+                      style={{
+                        background: fuel.color,
+                        opacity: utilityMapPaint.plantOpacity,
+                        boxShadow: `0 0 0 ${utilityMapPaint.plantStrokeWidth}px ${utilityMapPaint.plantStroke}`,
+                      }}
+                    />
+                    {fuel.label}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </aside>
           {alertCount > 0 && <p className="brief-alert-count">{alertCount} NWS alerts</p>}
         </div>
         <aside className="brief-panel" aria-live="polite">
