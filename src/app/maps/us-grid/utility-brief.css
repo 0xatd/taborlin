@@ -210,11 +210,11 @@
 }
 .brief-bars {
   display: grid;
-  gap: 7px;
+  gap: 6px;
 }
 .brief-bar {
   display: grid;
-  grid-template-columns: 78px 1fr 28px;
+  grid-template-columns: 82px 1fr 28px;
   align-items: center;
   gap: 8px;
   font-size: 12px;

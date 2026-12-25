@@ -40,6 +40,9 @@ const ALIASES: Record<string, { name: string; state: string }> = {
   'consumers-energy': { name: 'CONSUMERS ENERGY CO', state: 'MI' },
   comed: { name: 'COMMONWEALTH EDISON CO', state: 'IL' },
   'commonwealth-edison': { name: 'COMMONWEALTH EDISON CO', state: 'IL' },
+  evergy: { name: 'KANSAS CITY POWER & LIGHT CO', state: 'KS' },
+  kcpl: { name: 'KANSAS CITY POWER & LIGHT CO', state: 'KS' },
+  westar: { name: 'WESTAR ENERGY INC', state: 'KS' },
 };
 
 const ALIAS_BY_UTILITY = new Map<string, string>();

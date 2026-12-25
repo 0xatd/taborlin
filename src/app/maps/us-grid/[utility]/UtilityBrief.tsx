@@ -24,6 +24,7 @@ type BriefPayload = {
   reliability: ReliabilityStat;
   disturbances: { count: number; window: string; source: string; events: string[] };
   renewableMw: number;
+  plants: { id: string; name: string; fuel: string; lat: number; lon: number; mw: number; color: string }[];
   products: AccuProduct[];
 };
 
@@ -37,16 +38,19 @@ type MapApi = {
   resize: () => void;
   fitBounds: (bounds: [[number, number], [number, number]], options?: Record<string, unknown>) => void;
   addSource: (id: string, source: Record<string, unknown>) => void;
-  addLayer: (layer: Record<string, unknown>) => void;
+  addLayer: (layer: Record<string, unknown>, beforeId?: string) => void;
   getSource: (id: string) => { setData: (data: unknown) => void } | undefined;
 };
 
 const PERILS: { key: PerilKey; label: string; color: string }[] = [
   { key: 'wind', label: 'Wind', color: '#7dd3fc' },
+  { key: 'tornado', label: 'Tornado', color: '#a78bfa' },
   { key: 'ice', label: 'Ice', color: '#c4b5fd' },
+  { key: 'cold', label: 'Cold', color: '#93c5fd' },
   { key: 'hurricane', label: 'Hurricane', color: '#f0c2b0' },
   { key: 'heat', label: 'Heat', color: '#f5c16c' },
   { key: 'fire', label: 'Fire', color: '#fb7185' },
+  { key: 'flood', label: 'Flood', color: '#67e8f9' },
 ];
 
 function emptyCollection(): FeatureCollection {
@@ -175,6 +179,27 @@ export function UtilityBrief({ slug }: { slug: string }) {
       east: String(bbox[2]),
       north: String(bbox[3]),
     });
+    fetch('/api/grid/subtransmission/local?' + params.toString(), { signal: controller.signal })
+      .then(async (response) => (response.ok ? ((await response.json()) as FeatureCollection) : emptyCollection()))
+      .then((feeders) => {
+        if (controller.signal.aborted || !mapRef.current) return;
+        const source = mapRef.current.getSource('feeders');
+        if (source) source.setData(feeders);
+        else {
+          mapRef.current.addSource('feeders', { type: 'geojson', data: feeders });
+          mapRef.current.addLayer(
+            {
+              id: 'feeders',
+              type: 'line',
+              source: 'feeders',
+              paint: { 'line-color': '#8aa0b3', 'line-width': 0.7, 'line-opacity': 0.42 },
+            },
+            'territory-line',
+          );
+        }
+      })
+      .catch(() => undefined);
+
     fetch('/api/grid/transmission-lines/local?' + params.toString(), { signal: controller.signal })
       .then(async (response) => (response.ok ? ((await response.json()) as FeatureCollection) : emptyCollection()))
       .then((lines) => {
@@ -183,15 +208,44 @@ export function UtilityBrief({ slug }: { slug: string }) {
         if (source) source.setData(lines);
         else {
           mapRef.current.addSource('lines', { type: 'geojson', data: lines });
-          mapRef.current.addLayer({
-            id: 'lines',
-            type: 'line',
-            source: 'lines',
-            paint: { 'line-color': '#c49a5c', 'line-width': 1.15, 'line-opacity': 0.72 },
-          });
+          mapRef.current.addLayer(
+            {
+              id: 'lines',
+              type: 'line',
+              source: 'lines',
+              paint: { 'line-color': '#c49a5c', 'line-width': 1.2, 'line-opacity': 0.78 },
+            },
+            'territory-line',
+          );
         }
       })
       .catch(() => undefined);
+
+    const plantFeatures = {
+      type: 'FeatureCollection' as const,
+      features: (brief.plants ?? []).map((plant) => ({
+        type: 'Feature' as const,
+        properties: { id: plant.id, name: plant.name, mw: plant.mw, color: plant.color },
+        geometry: { type: 'Point', coordinates: [plant.lon, plant.lat] },
+      })),
+    };
+    const plantSource = map.getSource('plants');
+    if (plantSource) plantSource.setData(plantFeatures);
+    else {
+      map.addSource('plants', { type: 'geojson', data: plantFeatures });
+      map.addLayer({
+        id: 'plants',
+        type: 'circle',
+        source: 'plants',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['get', 'mw'], 100, 2.4, 800, 4.2, 2500, 6],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': 0.88,
+          'circle-stroke-width': 0.6,
+          'circle-stroke-color': '#0b1016',
+        },
+      });
+    }
 
     fetch('/api/grid/alerts', { signal: controller.signal })
       .then(async (response) => (response.ok ? ((await response.json()) as FeatureCollection) : emptyCollection()))

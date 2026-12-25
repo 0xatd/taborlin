@@ -5,7 +5,7 @@ import stateWeather from './data/state-weather.json';
 
 export type Geometry = { type?: string; coordinates?: unknown };
 
-export type PerilKey = 'wind' | 'ice' | 'hurricane' | 'heat' | 'fire';
+export type PerilKey = 'wind' | 'tornado' | 'ice' | 'cold' | 'hurricane' | 'heat' | 'fire' | 'flood';
 
 export type RiskProfile = Record<PerilKey, number>;
 
@@ -34,6 +34,9 @@ type NriCounty = {
   ice: number | null;
   tornado: number | null;
   winter: number | null;
+  cold: number | null;
+  flood: number | null;
+  coastalFlood: number | null;
   hurricaneFreq: number | null;
   fireFreq: number | null;
   heatFreq: number | null;
@@ -41,6 +44,9 @@ type NriCounty = {
   iceFreq: number | null;
   tornadoFreq: number | null;
   winterFreq: number | null;
+  coldFreq: number | null;
+  floodFreq: number | null;
+  coastalFloodFreq: number | null;
 };
 
 type EiaUtility = {
@@ -63,7 +69,7 @@ const WEATHER = stateWeather as {
   states: Record<string, { count: number; recent: { title: string; type: string; year: string }[] }>;
 };
 
-const PERILS: PerilKey[] = ['wind', 'ice', 'hurricane', 'heat', 'fire'];
+const PERILS: PerilKey[] = ['wind', 'tornado', 'ice', 'cold', 'hurricane', 'heat', 'fire', 'flood'];
 
 const BENCHMARKS: Record<string, string[]> = {
   CA: ['Camp Fire 2018', 'PSPS 2019', 'Heat 2022'],
@@ -107,6 +113,10 @@ function percentileCap(key: keyof NriCounty, fallback: number) {
 
 const WIND_FREQ_P95 = percentileCap('windFreq', 6.2);
 const HEAT_FREQ_P95 = percentileCap('heatFreq', 17.8);
+const TORNADO_FREQ_P95 = percentileCap('tornadoFreq', 0.87);
+const COLD_FREQ_P95 = percentileCap('coldFreq', 10.4);
+const FLOOD_FREQ_P95 = percentileCap('floodFreq', 3.5);
+const COASTAL_FLOOD_FREQ_P95 = percentileCap('coastalFloodFreq', 4.8);
 
 export function scoreCounty(county: NriCounty): RiskProfile {
   const fire = nz(county.fire) * (0.28 + 0.72 * Math.min(1, nz(county.fireFreq) / 0.0045));
@@ -114,28 +124,30 @@ export function scoreCounty(county: NriCounty): RiskProfile {
   const ice = iceBase * Math.min(1, nz(county.winterFreq) / 9);
   const wind = 0.72 * nz(county.wind) + 0.28 * Math.min(100, (nz(county.windFreq) / WIND_FREQ_P95) * 100);
   const heat = 0.42 * nz(county.heat) + 0.58 * Math.min(100, (nz(county.heatFreq) / HEAT_FREQ_P95) * 100);
+  const tornado = 0.55 * nz(county.tornado) + 0.45 * Math.min(100, (nz(county.tornadoFreq) / TORNADO_FREQ_P95) * 100);
+  const coldClimate = nz(county.cold) * Math.min(1, nz(county.winterFreq) / 8);
+  const cold = 0.45 * coldClimate + 0.55 * Math.min(100, (nz(county.coldFreq) / COLD_FREQ_P95) * 100);
+  const river = 0.5 * nz(county.flood) + 0.5 * Math.min(100, (nz(county.floodFreq) / FLOOD_FREQ_P95) * 100);
+  const coastal = 0.55 * nz(county.coastalFlood) + 0.45 * Math.min(100, (nz(county.coastalFloodFreq) / COASTAL_FLOOD_FREQ_P95) * 100);
   return {
     wind: Math.round(clamp(wind)),
+    tornado: Math.round(clamp(tornado)),
     ice: Math.round(clamp(ice)),
+    cold: Math.round(clamp(cold)),
     hurricane: Math.round(clamp(nz(county.hurricane))),
     heat: Math.round(clamp(heat)),
     fire: Math.round(clamp(fire)),
+    flood: Math.round(clamp(Math.max(river, coastal))),
   };
 }
 
 function averageProfile(rows: RiskProfile[]): RiskProfile {
-  const totals: RiskProfile = { wind: 0, ice: 0, hurricane: 0, heat: 0, fire: 0 };
+  const totals = Object.fromEntries(PERILS.map((key) => [key, 0])) as RiskProfile;
   for (const row of rows) {
     for (const key of PERILS) totals[key] += row[key];
   }
   const n = Math.max(1, rows.length);
-  return {
-    wind: Math.round(totals.wind / n),
-    ice: Math.round(totals.ice / n),
-    hurricane: Math.round(totals.hurricane / n),
-    heat: Math.round(totals.heat / n),
-    fire: Math.round(totals.fire / n),
-  };
+  return Object.fromEntries(PERILS.map((key) => [key, Math.round(totals[key] / n)])) as RiskProfile;
 }
 
 export function geometryBbox(geometry: Geometry): [number, number, number, number] | null {
@@ -257,23 +269,41 @@ export function disturbancesForState(state: string) {
 
 export function recommendStack(profile: RiskProfile, renewableMw: number): AccuProduct[] {
   const ranked: { product: AccuProduct; score: number }[] = [];
-  const storm = Math.max(profile.wind, profile.ice, profile.hurricane);
+  const storm = Math.max(profile.wind, profile.ice, profile.hurricane, profile.tornado);
   if (storm >= 48) {
     ranked.push({
       score: storm,
       product: { name: 'Storm-Ops Alerting & Outage Prediction', tag: 'Crew staging · mutual aid · restoration ETA' },
     });
   }
-  if (profile.heat >= 50 || profile.ice >= 55) {
+  if (profile.tornado >= 55) {
     ranked.push({
-      score: Math.max(profile.heat, profile.ice),
+      score: profile.tornado,
+      product: { name: 'Severe Convective & Tornado Corridor Tracking', tag: 'Tornado warning · transmission-corridor watch' },
+    });
+  }
+  if (profile.heat >= 50 || profile.ice >= 55 || profile.cold >= 50) {
+    ranked.push({
+      score: Math.max(profile.heat, profile.ice, profile.cold),
       product: { name: 'Hyperlocal Temp, HDD/CDD & Load Forecasting APIs', tag: 'Peak-load accuracy · hedge timing' },
+    });
+  }
+  if (profile.cold >= 50) {
+    ranked.push({
+      score: profile.cold,
+      product: { name: 'Freeze Winterization & Gas-Demand Forecasting', tag: 'Plant freeze risk · HDD gas demand' },
     });
   }
   if (profile.fire >= 55) {
     ranked.push({
       score: profile.fire,
       product: { name: 'Precision Fire-Weather & Wind-Gust Feeds', tag: 'PSPS targeting · ignition-risk watch' },
+    });
+  }
+  if (profile.flood >= 60) {
+    ranked.push({
+      score: profile.flood,
+      product: { name: 'Coastal & Riverine Flood Alerts', tag: 'Substation inundation · crew access' },
     });
   }
   if (renewableMw >= 180) {

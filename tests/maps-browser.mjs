@@ -205,6 +205,10 @@ test('utility weather risk brief opens for pge', async (t) => {
   await page.getByText('Past weather impact').waitFor();
   await page.getByText('Weather risk').waitFor();
   await page.locator('.brief-bar').filter({ hasText: 'Fire' }).waitFor();
+  assert.equal(await page.locator('.brief-bar').count(), 8);
+  await page.locator('.brief-bar').filter({ hasText: 'Tornado' }).waitFor();
+  await page.locator('.brief-bar').filter({ hasText: 'Cold' }).waitFor();
+  await page.locator('.brief-bar').filter({ hasText: 'Flood' }).waitFor();
   await page.getByText('AccuWeather stack').waitFor();
   await page.getByText('Precision Fire-Weather & Wind-Gust Feeds').waitFor();
   const fire = Number(await page.locator('.brief-bar').filter({ hasText: 'Fire' }).locator('em').innerText());

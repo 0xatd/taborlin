@@ -15,7 +15,17 @@ import { loadUtilityCatalog, loadUtilityGeometry } from '../utilityCatalog';
 
 export const dynamic = 'force-dynamic';
 
-type PlantRow = { fuel?: string; lat?: number; lon?: number; mw?: number };
+type PlantRow = { id?: string; name?: string; fuel?: string; lat?: number; lon?: number; mw?: number };
+
+const FUEL_COLOR: Record<string, string> = {
+  nuclear: '#c4b5fd',
+  gas: '#f5c16c',
+  hydro: '#7dd3fc',
+  wind: '#5eead4',
+  solar: '#fde68a',
+  coal: '#d6d3d1',
+  other: '#fda4af',
+};
 
 let plantsCache: PlantRow[] | null = null;
 
@@ -29,6 +39,34 @@ async function loadPlants() {
     plantsCache = [];
   }
   return plantsCache;
+}
+
+function plantsInBbox(plants: PlantRow[], bbox: [number, number, number, number] | null) {
+  if (!bbox) return [];
+  const padLon = Math.max(0.12, (bbox[2] - bbox[0]) * 0.06);
+  const padLat = Math.max(0.1, (bbox[3] - bbox[1]) * 0.06);
+  const west = bbox[0] - padLon;
+  const south = bbox[1] - padLat;
+  const east = bbox[2] + padLon;
+  const north = bbox[3] + padLat;
+  return plants
+    .filter((plant) => {
+      const lat = Number(plant.lat);
+      const lon = Number(plant.lon);
+      const mw = Number(plant.mw);
+      return Number.isFinite(lat) && Number.isFinite(lon) && mw >= 100 && lon >= west && lon <= east && lat >= south && lat <= north;
+    })
+    .sort((a, b) => Number(b.mw) - Number(a.mw))
+    .slice(0, 80)
+    .map((plant) => ({
+      id: String(plant.id ?? plant.name ?? ''),
+      name: String(plant.name ?? 'Plant'),
+      fuel: String(plant.fuel ?? 'other'),
+      lat: Number(plant.lat),
+      lon: Number(plant.lon),
+      mw: Number(plant.mw),
+      color: FUEL_COLOR[String(plant.fuel ?? 'other')] ?? FUEL_COLOR.other,
+    }));
 }
 
 function renewableMwInBbox(plants: PlantRow[], bbox: [number, number, number, number] | null) {
@@ -79,6 +117,7 @@ export async function GET(request: Request) {
         reliability: reliabilityForUtility(utility.name, utility.state),
         disturbances: disturbancesForState(utility.state),
         renewableMw: Math.round(renewableMw),
+        plants: plantsInBbox(plants, bbox),
         products: recommendStack(risk.profile, renewableMw),
       },
       { headers: { 'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=86400' } },
