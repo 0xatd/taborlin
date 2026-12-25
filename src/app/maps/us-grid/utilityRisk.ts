@@ -172,8 +172,9 @@ function countiesForFootprint(geometry: Geometry, state: string) {
   const inside = pool.filter((county) => containsPoint(geometry, county.lon, county.lat));
   if (inside.length) return inside;
   const centroid = geometryCentroid(geometry);
-  if (centroid) {
-    const nearest = [...pool].sort((a, b) => {
+  const nearestPool = pool.length ? pool : inState;
+  if (centroid && nearestPool.length) {
+    const nearest = [...nearestPool].sort((a, b) => {
       const da = (a.lon - centroid[0]) ** 2 + (a.lat - centroid[1]) ** 2;
       const db = (b.lon - centroid[0]) ** 2 + (b.lat - centroid[1]) ** 2;
       return da - db;

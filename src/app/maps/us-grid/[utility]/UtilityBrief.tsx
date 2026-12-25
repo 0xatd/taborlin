@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from '../../basemap';
+import { geometryIntersectsBbox } from '../../geo';
 import {
   briefHref,
   formatCustomers,
@@ -54,17 +55,7 @@ function emptyCollection(): FeatureCollection {
 
 function bboxHits(geometry: Geometry | null | undefined, bbox: [number, number, number, number] | null) {
   if (!geometry || !bbox) return false;
-  const coords: number[][] = [];
-  const walk = (value: unknown) => {
-    if (!Array.isArray(value) || !value.length) return;
-    if (typeof value[0] === 'number' && typeof value[1] === 'number') {
-      coords.push(value as number[]);
-      return;
-    }
-    for (const child of value) walk(child);
-  };
-  walk(geometry.coordinates);
-  return coords.some(([lon, lat]) => lon >= bbox[0] && lon <= bbox[2] && lat >= bbox[1] && lat <= bbox[3]);
+  return geometryIntersectsBbox(geometry, bbox);
 }
 
 export function UtilityBrief({ slug }: { slug: string }) {
