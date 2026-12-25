@@ -288,9 +288,9 @@ test('utility business case is a structured template for pge', async (t) => {
   assert.match(await page.locator('.case-metrics').innerText(), /3 \/ 3/);
   const baseline = await page.locator('.case-metrics b').first().innerText();
   assert.match(baseline, /^\$/);
-  await page.getByText('PSPS / Wildfire').waitFor();
+  await page.locator('.case-stages').getByText('PSPS / Wildfire', { exact: true }).waitFor();
   await page.getByText('Buyer & department').waitFor();
-  await page.getByText(/Pacific Gas/i).waitFor();
+  await page.locator('.case-product').getByText(/Pacific Gas/i).first().waitFor();
   await page.getByText('The dollar math').waitFor();
   await page.getByText('What breaks if dropped').waitFor();
 
@@ -315,7 +315,8 @@ test('utility business case scales to evergy and keeps the alias redirect', asyn
   assert.match(evergyRisk, /^\$/);
   const timeline = await page.locator('.case-stages').innerText();
   assert.doesNotMatch(timeline, /PSPS \/ Wildfire/);
-  await page.getByText(/Kansas City Power/i).waitFor();
+  await page.locator('.case-product').getByText(/Kansas City Power/i).first().waitFor();
+  await page.locator('.case-stages').getByText(/Ice \/ Tornado|Tornado|Ice \/ Cold/).waitFor();
 
   const alias = await visit(t, '/usgrid/pge/business-case');
   await alias.waitForURL(base + '/maps/us-grid/pge/business-case');

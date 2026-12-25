@@ -178,10 +178,16 @@
   letter-spacing: -0.04em;
 }
 .case-metrics span,
-.case-metrics small {
+.case-metrics small,
+.case-metrics em {
   display: block;
   color: #8b9aab;
   font-size: 10px;
+}
+.case-metrics em {
+  margin-top: 4px;
+  font-style: normal;
+  line-height: 1.35;
 }
 .case-metrics small {
   display: none;

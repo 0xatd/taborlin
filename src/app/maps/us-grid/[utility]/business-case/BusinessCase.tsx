@@ -174,7 +174,7 @@ export function BusinessCase({ slug }: { slug: string }) {
                       {departments} / {DEPARTMENTS.length}
                     </b>
                     <span>Departments protected</span>
-                    <small>{DEPARTMENTS.map((department) => department.name).join(' · ')}</small>
+                    <em>{DEPARTMENTS.map((department) => department.name).join(' · ')}</em>
                   </article>
                 </div>
                 <p className="case-formula">{FORMULA_NOTE}</p>
