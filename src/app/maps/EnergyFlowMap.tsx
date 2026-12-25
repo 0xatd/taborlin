@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { editorialBasemap } from './basemap';
@@ -146,6 +146,15 @@ function emptyCollection(): FeatureCollection {
 }
 
 const MIX_BAR: FuelKey[] = ['gas', 'nuclear', 'wind', 'solar', 'coal', 'hydro'];
+
+const MACRO_ZOOM = 5.5;
+const MICRO_ZOOM = 7;
+
+function lodOpacity(kind: 'macro' | 'micro', opacity: unknown) {
+  return kind === 'macro'
+    ? ['interpolate', ['linear'], ['zoom'], MACRO_ZOOM, opacity, MICRO_ZOOM, 0]
+    : ['interpolate', ['linear'], ['zoom'], MACRO_ZOOM, 0, MICRO_ZOOM, opacity];
+}
 
 function plantOutputs(plants: PlantPoint[], payload: EnergyFlowPayload) {
   const nameplate = new Map<string, number>();
@@ -743,22 +752,22 @@ export function EnergyFlowMap() {
     return () => window.clearTimeout(timer);
   }, [feeders, lines, plants, utilityAreas, viewPayload]);
 
-  const [poolGeometry, setPoolGeometry] = useState<PoolPolygon[] | null>(null);
+  const [poolGeometry, setPoolGeometry] = useState<{ micro: PoolPolygon[]; macro: PoolPolygon[] } | null>(null);
   useEffect(() => {
     if (!areas || !utilities) return;
     const worker = new Worker(new URL('./poolWorker.ts', import.meta.url));
-    worker.onmessage = (event: MessageEvent<PoolPolygon[]>) => {
+    worker.onmessage = (event: MessageEvent<{ micro: PoolPolygon[]; macro: PoolPolygon[] }>) => {
       setPoolGeometry(event.data);
     };
     worker.postMessage({ areas: areas.features, utilities: utilities.features });
     return () => worker.terminate();
   }, [areas, utilities]);
 
-  const powerPools = useMemo(() => {
-    if (!poolGeometry) return null;
+  const paintPools = useCallback((pools: PoolPolygon[] | undefined) => {
+    if (!pools) return null;
     return {
       type: 'FeatureCollection' as const,
-      features: poolGeometry.map((pool) => {
+      features: pools.map((pool) => {
         const regionId = pool.regionId as RegionId;
         const region = priceByRegion.get(regionId);
         const retail = region?.retailCents ?? 14;
@@ -784,7 +793,10 @@ export function EnergyFlowMap() {
         };
       }),
     };
-  }, [poolGeometry, priceByRegion, wireColor]);
+  }, [priceByRegion, wireColor]);
+
+  const powerPools = useMemo(() => paintPools(poolGeometry?.micro), [paintPools, poolGeometry]);
+  const macroPools = useMemo(() => paintPools(poolGeometry?.macro), [paintPools, poolGeometry]);
 
   const livePlants = useMemo(() => plantOutputs(plants, viewPayload), [plants, viewPayload]);
 
@@ -827,45 +839,81 @@ export function EnergyFlowMap() {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !powerPools) return;
-    const source = map.getSource('power-pools');
-    if (source) {
-      source.setData(powerPools);
+    if (!map || !mapReady || !powerPools || !macroPools) return;
+    const microSource = map.getSource('power-pools');
+    const macroSource = map.getSource('power-pools-macro');
+    if (microSource && macroSource) {
+      microSource.setData(powerPools);
+      macroSource.setData(macroPools);
       clearHover();
     } else {
+      map.addSource('power-pools-macro', { type: 'geojson', data: macroPools, promoteId: 'regionId' });
       map.addSource('power-pools', { type: 'geojson', data: powerPools, promoteId: 'regionId' });
+      map.addLayer({
+        id: 'macro-fill',
+        type: 'fill',
+        source: 'power-pools-macro',
+        paint: {
+          'fill-color': ['get', 'fill'],
+          'fill-opacity': lodOpacity('macro', ['case', ['boolean', ['feature-state', 'hover'], false], 0.46, 0.36]),
+        },
+      });
       map.addLayer({
         id: 'control-fill',
         type: 'fill',
         source: 'power-pools',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.46, 0.36],
+          'fill-opacity': lodOpacity('micro', ['case', ['boolean', ['feature-state', 'hover'], false], 0.46, 0.36]),
         },
       });
-      map.on('mousemove', 'control-fill', (event) => {
-        if (map.isMoving()) {
+      const bindPoolHover = (layer: string, source: string) => {
+        map.on('mousemove', layer, (event) => {
+          if (map.isMoving()) {
+            clearHover();
+            return;
+          }
+          if (map.getZoom() >= 4.6) return;
+          const feature = event.features?.[0];
+          if (feature?.id === undefined) {
+            clearHover();
+            return;
+          }
+          map.getCanvas().style.cursor = 'pointer';
+          if (hoverRef.current && (hoverRef.current.source !== source || hoverRef.current.id !== feature.id)) clearHover();
+          hoverRef.current = { source, id: feature.id };
+          map.setFeatureState(hoverRef.current, { hover: true });
+        });
+        map.on('mouseleave', layer, () => {
           clearHover();
-          return;
-        }
-        if (map.getZoom() >= 4.6) return;
-        const feature = event.features?.[0];
-        if (feature?.id === undefined) {
-          clearHover();
-          return;
-        }
-        map.getCanvas().style.cursor = 'pointer';
-        if (hoverRef.current && (hoverRef.current.source !== 'power-pools' || hoverRef.current.id !== feature.id)) clearHover();
-        hoverRef.current = { source: 'power-pools', id: feature.id };
-        map.setFeatureState(hoverRef.current, { hover: true });
+        });
+        map.on('click', layer, (event) => {
+          if (map.getZoom() >= 4.6) return;
+          const regionId = String(event.features?.[0]?.properties?.regionId ?? '') as RegionId;
+          if (REGION_META[regionId]) setSelected({ kind: 'region', id: regionId });
+        });
+      };
+      bindPoolHover('macro-fill', 'power-pools-macro');
+      bindPoolHover('control-fill', 'power-pools');
+      map.addLayer({
+        id: 'macro-outline-casing',
+        type: 'line',
+        source: 'power-pools-macro',
+        paint: {
+          'line-color': '#0b0f17',
+          'line-width': 3.6,
+          'line-opacity': lodOpacity('macro', 0.96),
+        },
       });
-      map.on('mouseleave', 'control-fill', () => {
-        clearHover();
-      });
-      map.on('click', 'control-fill', (event) => {
-        if (map.getZoom() >= 4.6) return;
-        const regionId = String(event.features?.[0]?.properties?.regionId ?? '') as RegionId;
-        if (REGION_META[regionId]) setSelected({ kind: 'region', id: regionId });
+      map.addLayer({
+        id: 'macro-outline',
+        type: 'line',
+        source: 'power-pools-macro',
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': 1.7,
+          'line-opacity': lodOpacity('macro', 0.98),
+        },
       });
       map.addLayer({
         id: 'iso-outline-casing',
@@ -874,7 +922,7 @@ export function EnergyFlowMap() {
         paint: {
           'line-color': '#0b0f17',
           'line-width': 3.6,
-          'line-opacity': 0.96,
+          'line-opacity': lodOpacity('micro', 0.96),
         },
       });
       map.addLayer({
@@ -884,11 +932,11 @@ export function EnergyFlowMap() {
         paint: {
           'line-color': ['get', 'color'],
           'line-width': 1.7,
-          'line-opacity': 0.98,
+          'line-opacity': lodOpacity('micro', 0.98),
         },
       });
     }
-  }, [powerPools, mapReady]);
+  }, [macroPools, powerPools, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -909,7 +957,11 @@ export function EnergyFlowMap() {
             'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.2, 0.02],
           },
         },
-        map.getLayer('iso-outline-casing') ? 'iso-outline-casing' : undefined,
+        map.getLayer('macro-outline-casing')
+          ? 'macro-outline-casing'
+          : map.getLayer('iso-outline-casing')
+            ? 'iso-outline-casing'
+            : undefined,
       );
       map.addLayer({
         id: 'utility-line',
@@ -1012,26 +1064,32 @@ export function EnergyFlowMap() {
     if (map.getLayer('utility-line-hover')) {
       map.setLayoutProperty('utility-line-hover', 'visibility', layers.retail || zoom >= 4.6 ? 'visible' : 'none');
     }
+    const poolVisible = layers.control || layers.price || econShade;
+    const outlineVisible = layers.control || layers.price || wireColor !== 'voltage';
+    const hoverOpacity = wireColor === 'retail' || wireColor === 'markup' ? 0.34 : layers.price || wireColor === 'wholesale' ? 0.24 : 0.46;
+    const baseOpacity = wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.36;
+    const fillOpacity = ['case', ['boolean', ['feature-state', 'hover'], false], hoverOpacity, baseOpacity];
+    if (map.getLayer('macro-fill')) {
+      map.setLayoutProperty('macro-fill', 'visibility', poolVisible ? 'visible' : 'none');
+      map.setPaintProperty('macro-fill', 'fill-opacity', lodOpacity('macro', fillOpacity));
+    }
     if (map.getLayer('control-fill')) {
-      map.setLayoutProperty('control-fill', 'visibility', layers.control || layers.price || econShade ? 'visible' : 'none');
-      map.setPaintProperty(
-        'control-fill',
-        'fill-opacity',
-        [
-          'case',
-          ['boolean', ['feature-state', 'hover'], false],
-          wireColor === 'retail' || wireColor === 'markup' ? 0.34 : layers.price || wireColor === 'wholesale' ? 0.24 : 0.46,
-          wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.36,
-        ],
-      );
+      map.setLayoutProperty('control-fill', 'visibility', poolVisible ? 'visible' : 'none');
+      map.setPaintProperty('control-fill', 'fill-opacity', lodOpacity('micro', fillOpacity));
+    }
+    if (map.getLayer('macro-outline')) {
+      map.setLayoutProperty('macro-outline', 'visibility', outlineVisible ? 'visible' : 'none');
+    }
+    if (map.getLayer('macro-outline-casing')) {
+      map.setLayoutProperty('macro-outline-casing', 'visibility', outlineVisible ? 'visible' : 'none');
     }
     if (map.getLayer('iso-outline')) {
-      map.setLayoutProperty('iso-outline', 'visibility', layers.control || layers.price || wireColor !== 'voltage' ? 'visible' : 'none');
+      map.setLayoutProperty('iso-outline', 'visibility', outlineVisible ? 'visible' : 'none');
     }
     if (map.getLayer('iso-outline-casing')) {
-      map.setLayoutProperty('iso-outline-casing', 'visibility', layers.control || layers.price || wireColor !== 'voltage' ? 'visible' : 'none');
+      map.setLayoutProperty('iso-outline-casing', 'visibility', outlineVisible ? 'visible' : 'none');
     }
-  }, [layers.control, layers.price, layers.retail, mapReady, powerPools, utilityAreas, zoom, wireColor]);
+  }, [layers.control, layers.price, layers.retail, mapReady, macroPools, powerPools, utilityAreas, zoom, wireColor]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1326,7 +1384,17 @@ export function EnergyFlowMap() {
           'circle-radius': ['+', ['get', 'ring'], 3.2],
           'circle-stroke-width': 1.4,
           'circle-stroke-color': '#a78bc4',
-          'circle-stroke-opacity': ['case', ['==', ['get', 'excess'], 1], ['interpolate', ['linear'], ['zoom'], 4.15, 0, 4.8, 0.55, 5.8, 0.82], 0],
+          'circle-stroke-opacity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            4.15,
+            0,
+            4.8,
+            ['case', ['==', ['get', 'excess'], 1], 0.55, 0],
+            5.8,
+            ['case', ['==', ['get', 'excess'], 1], 0.82, 0],
+          ],
           'circle-blur': 0.35,
         },
       });
@@ -1667,8 +1735,12 @@ export function EnergyFlowMap() {
       });
     }
     map.setLayoutProperty('excess-glow', 'visibility', excessActive && layers.transmission ? 'visible' : 'none');
+    const outlineColor = excessActive ? ['case', ['==', ['get', 'excess'], 1], '#8ec9d8', ['get', 'color']] : ['get', 'color'];
     if (map.getLayer('iso-outline')) {
-      map.setPaintProperty('iso-outline', 'line-color', excessActive ? ['case', ['==', ['get', 'excess'], 1], '#8ec9d8', ['get', 'color']] : ['get', 'color']);
+      map.setPaintProperty('iso-outline', 'line-color', outlineColor);
+    }
+    if (map.getLayer('macro-outline')) {
+      map.setPaintProperty('macro-outline', 'line-color', outlineColor);
     }
   }, [excessActive, layers.transmission, lines, mapReady, viewPayload]);
 
@@ -1677,7 +1749,8 @@ export function EnergyFlowMap() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     map.getSource('power-pools')?.setData(powerPools);
-  }, [powerPools, mapReady]);
+    if (macroPools) map.getSource('power-pools-macro')?.setData(macroPools);
+  }, [macroPools, powerPools, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
