@@ -246,11 +246,78 @@ test('utility weather risk brief opens for pge', async (t) => {
   await page.locator('.brief-bar').filter({ hasText: 'Lightning' }).waitFor();
   await page.locator('.brief-bar').filter({ hasText: 'Cold' }).waitFor();
   await page.locator('.brief-bar').filter({ hasText: 'Flood' }).waitFor();
-  await page.getByText('AccuWeather stack').waitFor();
+  const stackLink = page.getByRole('link', { name: /AccuWeather stack/i });
+  await stackLink.waitFor();
+  assert.equal(await stackLink.getAttribute('href'), '/maps/us-grid/pge/business-case');
   await page.getByText('24/7 Meteorologist Access').waitFor();
   await page.getByText('24/7 Met', { exact: true }).waitFor();
   const fire = Number(await page.locator('.brief-bar').filter({ hasText: 'Fire' }).locator('em').innerText());
   const hurricane = Number(await page.locator('.brief-bar').filter({ hasText: 'Hurricane' }).locator('em').innerText());
   assert.ok(fire >= 70, `PG&E fire risk should spike, got ${fire}`);
   assert.ok(hurricane <= 25, `PG&E hurricane risk should stay low, got ${hurricane}`);
+});
+
+async function openBusinessCase(t, path) {
+  const page = await visit(t, path);
+  await page.locator('.case-shell').waitFor();
+  await page.locator('.case-id h1').waitFor();
+  await page.waitForFunction(() => {
+    const title = document.querySelector('.case-id h1')?.textContent ?? '';
+    return title.length > 1 && title !== '…';
+  });
+  await page.getByText('Exposure summary').waitFor();
+  await page.getByText('72-hour storm timeline').waitFor();
+  await page.getByText('Product business case').waitFor();
+  return page;
+}
+
+test('utility business case is a structured template for pge', async (t) => {
+  const page = await openBusinessCase(t, '/maps/us-grid/pge/business-case');
+  await page.getByRole('link', { name: '← /maps/us-grid/pge' }).waitFor();
+  await page.waitForFunction(() => /pacific gas/i.test(document.querySelector('.case-id h1')?.textContent ?? ''));
+  assert.match(await page.locator('.case-badge').innerText(), /IOU/);
+  assert.match(await page.locator('.case-label').innerText(), /business case/i);
+  assert.equal(await page.locator('.case-card').count(), 5);
+  await page.getByRole('switch', { name: '24/7 Meteorologist Access' }).waitFor();
+  await page.getByRole('switch', { name: 'Real-Time Lightning Alerting & Crew Safety' }).waitFor();
+  await page.getByRole('switch', { name: 'Weather API & GIS Layers' }).waitFor();
+  await page.getByRole('switch', { name: 'SkyGuard Site-Specific Warnings' }).waitFor();
+  await page.getByRole('switch', { name: 'Energy & Load Forecast Data' }).waitFor();
+  assert.equal(await page.locator('.brief-map-canvas').count(), 0);
+  assert.match(await page.locator('.case-metrics').innerText(), /8 \/ 8/);
+  assert.match(await page.locator('.case-metrics').innerText(), /3 \/ 3/);
+  const baseline = await page.locator('.case-metrics b').first().innerText();
+  assert.match(baseline, /^\$/);
+  await page.getByText('PSPS / Wildfire').waitFor();
+  await page.getByText('Buyer & department').waitFor();
+  await page.getByText(/Pacific Gas/i).waitFor();
+  await page.getByText('The dollar math').waitFor();
+  await page.getByText('What breaks if dropped').waitFor();
+
+  await page.getByRole('switch', { name: '24/7 Meteorologist Access' }).click();
+  await page.getByRole('switch', { name: 'Real-Time Lightning Alerting & Crew Safety' }).click();
+  await page.waitForFunction(() => (document.querySelector('.case-metrics')?.textContent ?? '').includes('5 / 8'));
+  const jumped = await page.locator('.case-metrics b').first().innerText();
+  assert.notEqual(jumped, baseline);
+  await page.locator('.case-stage.is-blind').first().waitFor();
+  assert.ok((await page.locator('.case-stage.is-blind').count()) >= 2);
+  await page.getByText('Blind spot').first().waitFor();
+  await page.locator('.case-card').filter({ hasText: 'SkyGuard Site-Specific Warnings' }).click();
+  await page.getByText('Storm Room & Emergency Management').waitFor();
+});
+
+test('utility business case scales to evergy and keeps the alias redirect', async (t) => {
+  const page = await openBusinessCase(t, '/maps/us-grid/evergy/business-case');
+  await page.getByRole('link', { name: '← /maps/us-grid/evergy' }).waitFor();
+  await page.waitForFunction(() => /kansas city power/i.test(document.querySelector('.case-id h1')?.textContent ?? ''));
+  assert.equal(await page.locator('.case-card').count(), 5);
+  const evergyRisk = await page.locator('.case-metrics b').first().innerText();
+  assert.match(evergyRisk, /^\$/);
+  const timeline = await page.locator('.case-stages').innerText();
+  assert.doesNotMatch(timeline, /PSPS \/ Wildfire/);
+  await page.getByText(/Kansas City Power/i).waitFor();
+
+  const alias = await visit(t, '/usgrid/pge/business-case');
+  await alias.waitForURL(base + '/maps/us-grid/pge/business-case');
+  await alias.locator('.case-shell').waitFor();
 });

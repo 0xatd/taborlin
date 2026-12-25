@@ -489,7 +489,10 @@ export function UtilityBrief({ slug }: { slug: string }) {
               </div>
 
               <div className="brief-block">
-                <p className="brief-kicker">AccuWeather stack</p>
+                <Link href={'/maps/us-grid/' + slug + '/business-case'} className="brief-kicker brief-stack-link">
+                  <span>AccuWeather stack</span>
+                  <span>Business case →</span>
+                </Link>
                 <ul className="brief-stack">
                   {brief.products.map((product) => (
                     <li key={product.name}>

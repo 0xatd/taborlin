@@ -250,6 +250,16 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.brief-stack-link {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  text-decoration: none;
+}
+.brief-stack-link:hover {
+  color: #e0f2fe;
+}
 .brief-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
