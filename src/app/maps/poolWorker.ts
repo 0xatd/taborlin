@@ -1,4 +1,5 @@
 import { exclusivePoolPolygons, geometryArea } from './geo';
+import { macroPoolPolygons } from './macroPools';
 import { isBlanketWapaRetail, isSubordinateControlArea, regionForControlArea } from './energyRegions';
 
 type Geometry = {
@@ -12,7 +13,7 @@ type AreaFeature = {
 };
 
 self.onmessage = (event: MessageEvent<{ areas: AreaFeature[]; utilities: AreaFeature[] }>) => {
-  const pools = exclusivePoolPolygons(
+  const micro = exclusivePoolPolygons(
     event.data.areas.flatMap((feature) => {
       const name = String(feature.properties.NAME ?? '');
       const regionId = regionForControlArea(name);
@@ -41,5 +42,5 @@ self.onmessage = (event: MessageEvent<{ areas: AreaFeature[]; utilities: AreaFea
       ];
     }),
   );
-  self.postMessage(pools);
+  self.postMessage({ micro, macro: macroPoolPolygons(micro) });
 };
