@@ -5,12 +5,13 @@ import stateWeather from './data/state-weather.json';
 
 export type Geometry = { type?: string; coordinates?: unknown };
 
-export type PerilKey = 'wind' | 'tornado' | 'ice' | 'cold' | 'hurricane' | 'heat' | 'fire' | 'flood';
+export type PerilKey = 'wind' | 'tornado' | 'lightning' | 'ice' | 'cold' | 'hurricane' | 'heat' | 'fire' | 'flood';
 
 export type RiskProfile = Record<PerilKey, number>;
 
 export type AccuProduct = {
   name: string;
+  category: '24/7 Met' | 'Alerting' | 'Data & GIS' | 'Forecast';
   tag: string;
 };
 
@@ -37,6 +38,7 @@ type NriCounty = {
   cold: number | null;
   flood: number | null;
   coastalFlood: number | null;
+  lightning: number | null;
   hurricaneFreq: number | null;
   fireFreq: number | null;
   heatFreq: number | null;
@@ -47,6 +49,7 @@ type NriCounty = {
   coldFreq: number | null;
   floodFreq: number | null;
   coastalFloodFreq: number | null;
+  lightningFreq: number | null;
 };
 
 type EiaUtility = {
@@ -69,7 +72,7 @@ const WEATHER = stateWeather as {
   states: Record<string, { count: number; recent: { title: string; type: string; year: string }[] }>;
 };
 
-const PERILS: PerilKey[] = ['wind', 'tornado', 'ice', 'cold', 'hurricane', 'heat', 'fire', 'flood'];
+const PERILS: PerilKey[] = ['wind', 'tornado', 'lightning', 'ice', 'cold', 'hurricane', 'heat', 'fire', 'flood'];
 
 const BENCHMARKS: Record<string, string[]> = {
   CA: ['Camp Fire 2018', 'PSPS 2019', 'Heat 2022'],
@@ -117,6 +120,7 @@ const TORNADO_FREQ_P95 = percentileCap('tornadoFreq', 0.87);
 const COLD_FREQ_P95 = percentileCap('coldFreq', 10.4);
 const FLOOD_FREQ_P95 = percentileCap('floodFreq', 3.5);
 const COASTAL_FLOOD_FREQ_P95 = percentileCap('coastalFloodFreq', 4.8);
+const LIGHTNING_FREQ_P95 = percentileCap('lightningFreq', 73.8);
 
 export function scoreCounty(county: NriCounty): RiskProfile {
   const fire = nz(county.fire) * (0.28 + 0.72 * Math.min(1, nz(county.fireFreq) / 0.0045));
@@ -129,9 +133,11 @@ export function scoreCounty(county: NriCounty): RiskProfile {
   const cold = 0.45 * coldClimate + 0.55 * Math.min(100, (nz(county.coldFreq) / COLD_FREQ_P95) * 100);
   const river = 0.5 * nz(county.flood) + 0.5 * Math.min(100, (nz(county.floodFreq) / FLOOD_FREQ_P95) * 100);
   const coastal = 0.55 * nz(county.coastalFlood) + 0.45 * Math.min(100, (nz(county.coastalFloodFreq) / COASTAL_FLOOD_FREQ_P95) * 100);
+  const lightning = 0.55 * nz(county.lightning) + 0.45 * Math.min(100, (nz(county.lightningFreq) / LIGHTNING_FREQ_P95) * 100);
   return {
     wind: Math.round(clamp(wind)),
     tornado: Math.round(clamp(tornado)),
+    lightning: Math.round(clamp(lightning)),
     ice: Math.round(clamp(ice)),
     cold: Math.round(clamp(cold)),
     hurricane: Math.round(clamp(nz(county.hurricane))),
@@ -267,63 +273,80 @@ export function disturbancesForState(state: string) {
   };
 }
 
+function perilPhrase(profile: RiskProfile, keys: PerilKey[], limit = 3) {
+  return keys
+    .filter((key) => profile[key] >= 45)
+    .sort((a, b) => profile[b] - profile[a])
+    .slice(0, limit)
+    .map((key) => key[0].toUpperCase() + key.slice(1))
+    .join(' · ');
+}
+
 export function recommendStack(profile: RiskProfile, renewableMw: number): AccuProduct[] {
   const ranked: { product: AccuProduct; score: number }[] = [];
-  const storm = Math.max(profile.wind, profile.ice, profile.hurricane, profile.tornado);
-  if (storm >= 48) {
+  const severe = Math.max(profile.wind, profile.tornado, profile.lightning, profile.ice, profile.hurricane, profile.fire, profile.flood);
+  const highPerils = PERILS.filter((key) => profile[key] >= 50).length;
+  if (severe >= 50 || highPerils >= 3) {
     ranked.push({
-      score: storm,
-      product: { name: 'Storm-Ops Alerting & Outage Prediction', tag: 'Crew staging · mutual aid · restoration ETA' },
+      score: Math.max(severe, 52),
+      product: {
+        name: '24/7 Meteorologist Access',
+        category: '24/7 Met',
+        tag: 'Reactive storm calls · proactive briefings',
+      },
     });
   }
-  if (profile.tornado >= 55) {
+  const lightningScore = Math.max(profile.lightning, profile.wind, profile.fire);
+  if (lightningScore >= 48) {
     ranked.push({
-      score: profile.tornado,
-      product: { name: 'Severe Convective & Tornado Corridor Tracking', tag: 'Tornado warning · transmission-corridor watch' },
+      score: lightningScore,
+      product: {
+        name: 'Real-Time Lightning Alerting & Crew Safety',
+        category: 'Alerting',
+        tag: perilPhrase(profile, ['lightning', 'fire', 'wind']) || 'Strike tracking · crew safety',
+      },
     });
   }
-  if (profile.heat >= 50 || profile.ice >= 55 || profile.cold >= 50) {
+  const skyguard = Math.max(profile.tornado, profile.wind, profile.ice, profile.hurricane, profile.flood);
+  if (skyguard >= 48) {
     ranked.push({
-      score: Math.max(profile.heat, profile.ice, profile.cold),
-      product: { name: 'Hyperlocal Temp, HDD/CDD & Load Forecasting APIs', tag: 'Peak-load accuracy · hedge timing' },
+      score: skyguard,
+      product: {
+        name: 'SkyGuard Site-Specific Warnings',
+        category: 'Alerting',
+        tag: perilPhrase(profile, ['tornado', 'hurricane', 'ice', 'wind', 'flood']) || 'Substation & territory warnings',
+      },
     });
   }
-  if (profile.cold >= 50) {
+  const gis = Math.max(profile.wind, profile.lightning, profile.ice, profile.fire, profile.tornado, profile.hurricane);
+  if (gis >= 45) {
     ranked.push({
-      score: profile.cold,
-      product: { name: 'Freeze Winterization & Gas-Demand Forecasting', tag: 'Plant freeze risk · HDD gas demand' },
+      score: gis - 1,
+      product: {
+        name: 'Weather API & GIS Layers',
+        category: 'Data & GIS',
+        tag: 'Radar · gusts · ice · fire · lightning for OMS',
+      },
     });
   }
-  if (profile.fire >= 55) {
+  const load = Math.max(profile.heat, profile.cold);
+  if (load >= 45 || renewableMw >= 180) {
     ranked.push({
-      score: profile.fire,
-      product: { name: 'Precision Fire-Weather & Wind-Gust Feeds', tag: 'PSPS targeting · ignition-risk watch' },
-    });
-  }
-  if (profile.flood >= 60) {
-    ranked.push({
-      score: profile.flood,
-      product: { name: 'Coastal & Riverine Flood Alerts', tag: 'Substation inundation · crew access' },
-    });
-  }
-  if (renewableMw >= 180) {
-    ranked.push({
-      score: Math.min(96, 50 + renewableMw / 40),
-      product: { name: 'Solar Irradiance & Wind Generation Forecasting', tag: 'Net-load ramps · renewable dispatch' },
+      score: Math.max(load, renewableMw >= 180 ? 50 : 0),
+      product: {
+        name: 'Energy & Load Forecast Data',
+        category: 'Forecast',
+        tag: profile.cold >= profile.heat ? 'Temp · wind chill · HDD freeze risk' : 'Temp · heat index · CDD peak load',
+      },
     });
   }
   ranked.sort((a, b) => b.score - a.score);
-  const picked = ranked.slice(0, 4).map((item) => item.product);
+  const picked = ranked.slice(0, 5).map((item) => item.product);
   if (picked.length >= 2) return picked;
-  const fallback: AccuProduct[] = [
-    { name: 'Storm-Ops Alerting & Outage Prediction', tag: 'Crew staging · mutual aid · restoration ETA' },
-    { name: 'Hyperlocal Temp, HDD/CDD & Load Forecasting APIs', tag: 'Peak-load accuracy · hedge timing' },
+  return [
+    { name: '24/7 Meteorologist Access', category: '24/7 Met', tag: 'Reactive storm calls · proactive briefings' },
+    { name: 'Weather API & GIS Layers', category: 'Data & GIS', tag: 'Radar · gusts · ice · fire · lightning for OMS' },
   ];
-  for (const item of fallback) {
-    if (picked.length >= 2) break;
-    if (!picked.some((row) => row.name === item.name)) picked.push(item);
-  }
-  return picked;
 }
 
 export function topPerils(profile: RiskProfile) {

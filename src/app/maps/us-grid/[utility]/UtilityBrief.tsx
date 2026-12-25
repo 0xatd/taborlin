@@ -45,6 +45,7 @@ type MapApi = {
 const PERILS: { key: PerilKey; label: string; color: string }[] = [
   { key: 'wind', label: 'Wind', color: '#7dd3fc' },
   { key: 'tornado', label: 'Tornado', color: '#a78bfa' },
+  { key: 'lightning', label: 'Lightning', color: '#fde68a' },
   { key: 'ice', label: 'Ice', color: '#c4b5fd' },
   { key: 'cold', label: 'Cold', color: '#93c5fd' },
   { key: 'hurricane', label: 'Hurricane', color: '#f0c2b0' },
@@ -409,7 +410,10 @@ export function UtilityBrief({ slug }: { slug: string }) {
                 <ul className="brief-stack">
                   {brief.products.map((product) => (
                     <li key={product.name}>
-                      <b>{product.name}</b>
+                      <div className="brief-stack-head">
+                        <b>{product.name}</b>
+                        <em>{product.category}</em>
+                      </div>
                       <span>{product.tag}</span>
                     </li>
                   ))}
