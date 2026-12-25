@@ -840,7 +840,7 @@ export function EnergyFlowMap() {
         source: 'power-pools',
         paint: {
           'fill-color': ['get', 'fill'],
-          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.28, 0.22],
+          'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.46, 0.36],
         },
       });
       map.on('mousemove', 'control-fill', (event) => {
@@ -1020,8 +1020,8 @@ export function EnergyFlowMap() {
         [
           'case',
           ['boolean', ['feature-state', 'hover'], false],
-          wireColor === 'retail' || wireColor === 'markup' ? 0.34 : layers.price || wireColor === 'wholesale' ? 0.24 : 0.12,
-          wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.05,
+          wireColor === 'retail' || wireColor === 'markup' ? 0.34 : layers.price || wireColor === 'wholesale' ? 0.24 : 0.46,
+          wireColor === 'retail' || wireColor === 'markup' ? 0.26 : layers.price || wireColor === 'wholesale' ? 0.16 : 0.36,
         ],
       );
     }

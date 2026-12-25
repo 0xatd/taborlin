@@ -121,17 +121,17 @@ export const REGION_META: Record<
   RegionId,
   { name: string; short: string; lon: number; lat: number; retailCents: number; family: [number, number, number] }
 > = {
-  pjm: { name: 'PJM', short: 'PJM', lon: -78.6, lat: 39.7, retailCents: 14.2, family: [46, 92, 168] },
-  ercot: { name: 'ERCOT', short: 'ERCOT', lon: -99.4, lat: 31.5, retailCents: 13.4, family: [196, 132, 52] },
-  miso: { name: 'MISO', short: 'MISO', lon: -90.4, lat: 41.6, retailCents: 13.1, family: [42, 138, 142] },
-  caiso: { name: 'CAISO', short: 'CAISO', lon: -119.7, lat: 36.9, retailCents: 28.6, family: [168, 58, 62] },
-  isone: { name: 'ISO New England', short: 'ISO-NE', lon: -71.6, lat: 43.4, retailCents: 26.4, family: [78, 86, 158] },
-  nyiso: { name: 'NYISO', short: 'NYISO', lon: -75.6, lat: 42.9, retailCents: 22.8, family: [46, 132, 98] },
-  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6, family: [148, 112, 186] },
-  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9, family: [92, 150, 126] },
-  serc: { name: 'SERC / TVA', short: 'SERC', lon: -84.6, lat: 33.9, retailCents: 12.8, family: [156, 122, 62] },
-  frcc: { name: 'FRCC', short: 'FRCC', lon: -81.7, lat: 28.3, retailCents: 14.1, family: [112, 124, 62] },
-  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2, family: [172, 136, 108] },
+  pjm: { name: 'PJM', short: 'PJM', lon: -78.6, lat: 39.7, retailCents: 14.2, family: [59, 130, 246] },
+  ercot: { name: 'ERCOT', short: 'ERCOT', lon: -99.4, lat: 31.5, retailCents: 13.4, family: [249, 115, 22] },
+  miso: { name: 'MISO', short: 'MISO', lon: -90.4, lat: 41.6, retailCents: 13.1, family: [6, 182, 212] },
+  caiso: { name: 'CAISO', short: 'CAISO', lon: -119.7, lat: 36.9, retailCents: 28.6, family: [239, 68, 68] },
+  isone: { name: 'ISO New England', short: 'ISO-NE', lon: -71.6, lat: 43.4, retailCents: 26.4, family: [129, 140, 248] },
+  nyiso: { name: 'NYISO', short: 'NYISO', lon: -75.6, lat: 42.9, retailCents: 22.8, family: [16, 185, 129] },
+  spp: { name: 'SPP', short: 'SPP', lon: -97.6, lat: 37.4, retailCents: 11.6, family: [168, 85, 247] },
+  nwpp: { name: 'Northwest Power Pool', short: 'NWPP', lon: -118.4, lat: 46.3, retailCents: 10.9, family: [52, 211, 153] },
+  serc: { name: 'SERC / TVA', short: 'SERC', lon: -84.6, lat: 33.9, retailCents: 12.8, family: [236, 72, 153] },
+  frcc: { name: 'FRCC', short: 'FRCC', lon: -81.7, lat: 28.3, retailCents: 14.1, family: [132, 204, 22] },
+  west: { name: 'Western BAs', short: 'West', lon: -111.4, lat: 36.6, retailCents: 13.2, family: [250, 204, 21] },
 };
 
 export function emptyFuel(): FuelMix {
@@ -276,7 +276,8 @@ export function regionForControlArea(name: string): RegionId | null {
     value.includes('DOUGLAS COUNTY') ||
     value.includes('NORTHWESTERN ENERGY') ||
     value.includes('NATURENER') ||
-    value.includes('GRIDFORCE ENERGY MANAGEMENT')
+    value.includes('GRIDFORCE ENERGY MANAGEMENT') ||
+    value.includes('NEVADA POWER')
   ) {
     return 'nwpp';
   }
@@ -327,7 +328,7 @@ export function eiaRespondentRegion(code: string): RegionId | null {
   if (value === 'ISNE') return 'isone';
   if (value === 'NYIS') return 'nyiso';
   if (value === 'SWPP') return 'spp';
-  if (['BPAT', 'PACW', 'PACE', 'IPCO', 'AVA', 'PSEI', 'SCL', 'TPWR', 'PGE', 'NWMT', 'CHPD', 'DOPD', 'GCPD', 'GWA', 'WWA', 'GRID'].includes(value)) {
+  if (['BPAT', 'PACW', 'PACE', 'IPCO', 'AVA', 'PSEI', 'SCL', 'TPWR', 'PGE', 'NWMT', 'CHPD', 'DOPD', 'GCPD', 'GWA', 'WWA', 'GRID', 'NEVP'].includes(value)) {
     return 'nwpp';
   }
   if (['TVA', 'SOCO', 'DUK', 'CPLE', 'CPLW', 'SC', 'SCEG', 'LGEE', 'SEPA', 'AEC', 'YAD'].includes(value)) {
@@ -340,7 +341,6 @@ export function eiaRespondentRegion(code: string): RegionId | null {
     [
       'AZPS',
       'SRP',
-      'NEVP',
       'PNM',
       'PSCO',
       'TEPC',
