@@ -159,32 +159,50 @@
   z-index: 2;
   top: 10px;
   left: 10px;
-  max-width: min(196px, calc(100% - 56px));
-  padding: 7px 8px 6px;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  max-width: min(212px, calc(100% - 56px));
+  padding: 12px;
   border: 1px solid rgba(214, 226, 234, 0.12);
   border-radius: 10px;
   background: rgba(11, 16, 22, 0.86);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(12px);
   pointer-events: none;
 }
-.brief-legend ul {
+.brief-legend section + section {
+  padding-top: 8px;
+  border-top: 1px solid rgba(214, 226, 234, 0.1);
+}
+.brief-legend-kicker {
+  margin: 0 0 6px;
+  color: #8b9aab;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.brief-legend-rows,
+.brief-fuel-dots {
   display: grid;
-  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.brief-legend li {
-  display: flex;
+.brief-legend-rows {
+  gap: 5px;
+}
+.brief-legend-rows li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  column-gap: 8px;
   color: #d5dee6;
   font-size: 10px;
   line-height: 1.2;
 }
 .brief-swatch {
-  flex: 0 0 auto;
   display: block;
+  justify-self: center;
   box-sizing: border-box;
 }
 .brief-swatch-area {
@@ -198,28 +216,25 @@
   height: 0;
   border-top-style: solid;
 }
-.brief-legend-plants {
-  display: grid;
-  align-items: start;
-  gap: 4px;
-}
 .brief-fuel-dots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px 7px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 12px;
 }
-.brief-fuel-dots span {
-  display: inline-flex;
+.brief-fuel-dots li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
   align-items: center;
-  gap: 3px;
+  column-gap: 6px;
   color: #c5d0da;
-  font-size: 9px;
+  font-size: 10px;
+  line-height: 1.2;
 }
 .brief-fuel-dots i {
   display: block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
+  justify-self: center;
 }
 .brief-panel {
   min-height: 0;
@@ -394,11 +409,23 @@
   .brief-legend {
     top: 8px;
     left: 8px;
-    max-width: min(176px, calc(100% - 48px));
-    padding: 6px 7px 5px;
+    gap: 6px;
+    max-width: min(188px, calc(100% - 40px));
+    padding: 8px;
   }
-  .brief-legend li,
-  .brief-fuel-dots span {
+  .brief-legend section + section {
+    padding-top: 6px;
+  }
+  .brief-legend-kicker {
+    margin-bottom: 4px;
+    font-size: 9px;
+  }
+  .brief-legend-rows,
+  .brief-fuel-dots {
+    gap: 4px 8px;
+  }
+  .brief-legend-rows li,
+  .brief-fuel-dots li {
     font-size: 9px;
   }
 }

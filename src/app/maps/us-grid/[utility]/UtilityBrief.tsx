@@ -376,67 +376,70 @@ export function UtilityBrief({ slug }: { slug: string }) {
         <div className="brief-map">
           <div ref={mapNode} className="brief-map-canvas" />
           <aside className="brief-legend" aria-label="Map assets">
-            <ul>
-              <li>
-                <i
-                  className="brief-swatch brief-swatch-area"
-                  style={{
-                    background: hexAlpha(utilityMapPaint.territoryFill, utilityMapPaint.territoryFillOpacity),
-                    borderColor: hexAlpha(utilityMapPaint.territoryLine, utilityMapPaint.territoryLineOpacity),
-                    borderWidth: utilityMapPaint.territoryLineWidth,
-                  }}
-                />
-                Territory
-              </li>
-              <li>
-                <i
-                  className="brief-swatch brief-swatch-line"
-                  style={{
-                    borderTopColor: hexAlpha(utilityMapPaint.transmission, utilityMapPaint.transmissionOpacity),
-                    borderTopWidth: utilityMapPaint.transmissionWidth,
-                  }}
-                />
-                230 kV+
-              </li>
-              <li>
-                <i
-                  className="brief-swatch brief-swatch-line"
-                  style={{
-                    borderTopColor: hexAlpha(utilityMapPaint.feeders, utilityMapPaint.feedersOpacity),
-                    borderTopWidth: utilityMapPaint.feedersWidth,
-                  }}
-                />
-                69–161 kV
-              </li>
-              <li className="brief-legend-plants">
-                <span>Plants</span>
-                <span className="brief-fuel-dots">
-                  {plantFuelSwatches.map((fuel) => (
-                    <span key={fuel.fuel}>
-                      <i
-                        style={{
-                          background: fuel.color,
-                          opacity: utilityMapPaint.plantOpacity,
-                          boxShadow: `0 0 0 ${utilityMapPaint.plantStrokeWidth}px ${utilityMapPaint.plantStroke}`,
-                        }}
-                      />
-                      {fuel.label}
-                    </span>
-                  ))}
-                </span>
-              </li>
-              <li>
-                <i
-                  className="brief-swatch brief-swatch-area"
-                  style={{
-                    background: hexAlpha(utilityMapPaint.alertFill, utilityMapPaint.alertFillOpacity),
-                    borderColor: hexAlpha(utilityMapPaint.alertLine, utilityMapPaint.alertLineOpacity),
-                    borderWidth: utilityMapPaint.alertLineWidth,
-                  }}
-                />
-                NWS alerts
-              </li>
-            </ul>
+            <section>
+              <p className="brief-legend-kicker">Grid</p>
+              <ul className="brief-legend-rows">
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-area"
+                    style={{
+                      background: hexAlpha(utilityMapPaint.territoryFill, utilityMapPaint.territoryFillOpacity),
+                      borderColor: hexAlpha(utilityMapPaint.territoryLine, utilityMapPaint.territoryLineOpacity),
+                      borderWidth: utilityMapPaint.territoryLineWidth,
+                    }}
+                  />
+                  Territory
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-line"
+                    style={{
+                      borderTopColor: hexAlpha(utilityMapPaint.transmission, utilityMapPaint.transmissionOpacity),
+                      borderTopWidth: utilityMapPaint.transmissionWidth,
+                    }}
+                  />
+                  230 kV+ backbone
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-line"
+                    style={{
+                      borderTopColor: hexAlpha(utilityMapPaint.feeders, utilityMapPaint.feedersOpacity),
+                      borderTopWidth: utilityMapPaint.feedersWidth,
+                    }}
+                  />
+                  69–161 kV feeders
+                </li>
+                <li>
+                  <i
+                    className="brief-swatch brief-swatch-area"
+                    style={{
+                      background: hexAlpha(utilityMapPaint.alertFill, utilityMapPaint.alertFillOpacity),
+                      borderColor: hexAlpha(utilityMapPaint.alertLine, utilityMapPaint.alertLineOpacity),
+                      borderWidth: utilityMapPaint.alertLineWidth,
+                    }}
+                  />
+                  NWS alerts
+                </li>
+              </ul>
+            </section>
+            <section>
+              <p className="brief-legend-kicker">Plants</p>
+              <ul className="brief-fuel-dots">
+                {plantFuelSwatches.map((fuel) => (
+                  <li key={fuel.fuel}>
+                    <i
+                      style={{
+                        background: fuel.color,
+                        opacity: utilityMapPaint.plantOpacity,
+                        boxShadow: `0 0 0 ${utilityMapPaint.plantStrokeWidth}px ${utilityMapPaint.plantStroke}`,
+                      }}
+                    />
+                    {fuel.label}
+                  </li>
+                ))}
+              </ul>
+            </section>
           </aside>
           {alertCount > 0 && <p className="brief-alert-count">{alertCount} NWS alerts</p>}
         </div>

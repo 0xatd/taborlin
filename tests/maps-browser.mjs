@@ -204,13 +204,20 @@ test('utility weather risk brief opens for pge', async (t) => {
   await page.locator('.brief-map-canvas canvas').waitFor();
   const legend = page.locator('.brief-legend');
   await legend.waitFor();
+  assert.match(await legend.innerText(), /GRID/i);
   assert.match(await legend.innerText(), /Territory/);
-  assert.match(await legend.innerText(), /230 kV\+/);
-  assert.match(await legend.innerText(), /69–161 kV/);
-  assert.match(await legend.innerText(), /Plants/);
+  assert.match(await legend.innerText(), /230 kV\+ backbone/);
+  assert.match(await legend.innerText(), /69–161 kV feeders/);
+  assert.match(await legend.innerText(), /NWS alerts/);
+  assert.match(await legend.innerText(), /PLANTS/i);
   assert.match(await legend.innerText(), /Nuclear/);
   assert.match(await legend.innerText(), /Gas/);
-  assert.match(await legend.innerText(), /NWS alerts/);
+  assert.match(await legend.innerText(), /Hydro/);
+  assert.match(await legend.innerText(), /Wind/);
+  assert.match(await legend.innerText(), /Solar/);
+  assert.match(await legend.innerText(), /Coal/);
+  assert.match(await legend.innerText(), /Other/);
+  assert.equal(await legend.locator('.brief-fuel-dots').evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length), 2);
   const overlay = await page.evaluate(() => {
     const map = document.querySelector('.brief-map')?.getBoundingClientRect();
     const legendBox = document.querySelector('.brief-legend')?.getBoundingClientRect();
