@@ -109,7 +109,7 @@ export const SERVICES: ServiceDef[] = [
   {
     id: 'lightning',
     name: 'Real-Time Lightning Alerting & Crew Safety',
-    summary: 'Strike tracking · crew stand-downs',
+    summary: 'Fault attribution · strike dispatch · crew stand-downs',
     buyer: 'Field Ops, Safety & Crew Superintendents',
     department: 'storm',
     perils: ['lightning', 'fire', 'wind'],
@@ -234,7 +234,7 @@ export function dispatchFocus(profile: RiskProfile) {
 export function stageDetail(stage: StageDef, profile: RiskProfile) {
   if (stage.id === 'outlook') return 'Long-range storm watch and early resource planning';
   if (stage.id === 'staging') return 'Mutual-aid call, ' + dispatchFocus(profile) + ' prep, day-ahead load';
-  if (stage.id === 'tactical') return 'SkyGuard site warnings and lightning crew stand-downs';
+  if (stage.id === 'tactical') return 'SkyGuard site warnings, fault attribution, and crew stand-downs';
   return 'OMS/ADMS radar and feeder sequencing';
 }
 
@@ -295,7 +295,6 @@ export function serviceLevers(input: BusinessCaseInput): Record<ServiceId, Servi
   const { customers, saidi, fema } = utilityScale(input);
   const storm = peak(input.profile, ['wind', 'tornado', 'ice', 'hurricane', 'fire', 'flood']);
   const restore = peak(input.profile, ['wind', 'ice', 'lightning', 'fire', 'tornado', 'hurricane']);
-  const lightning = peak(input.profile, ['lightning', 'fire', 'wind']);
   const sites = peak(input.profile, ['tornado', 'wind', 'ice', 'hurricane', 'flood']);
   const loadPeril = peak(input.profile, ['heat', 'cold']);
 
@@ -313,9 +312,17 @@ export function serviceLevers(input: BusinessCaseInput): Record<ServiceId, Servi
   const errorCut = 0.003 + 0.002 * loadPeril;
   const loadValue = peakMw * 5 * peakDays * errorCut * 160 + peakMw * errorCut * 38_000;
 
-  const lightningEvents = 0.4 + 2.2 * lightning;
-  const lightningCost = clamp(customers * 0.22, 15_000, 2_800_000) * (0.7 + 0.5 * lightning);
-  const lightningValue = lightningEvents * lightningCost;
+  const lightningScore = peak(input.profile, ['lightning', 'fire']);
+  const fireScore = input.profile.fire / 100;
+  const saidiFactor = clamp(saidi / 6, 0.45, 1.6);
+  const faultEvents = (customers / 11_000) * (0.28 + 0.72 * lightningScore) * saidiFactor;
+  const patrolHoursPerFault = 1.8 + 2.4 * lightningScore;
+  const standbyHoursPerFault = 0.7 + 1.1 * lightningScore;
+  const ignitionPatrolHours = faultEvents * (0.35 + 0.9 * fireScore);
+  const crewHourCost = 172;
+  const patrolHours = faultEvents * patrolHoursPerFault;
+  const safetyHours = faultEvents * standbyHoursPerFault + ignitionPatrolHours;
+  const lightningValue = (patrolHours + safetyHours) * crewHourCost;
 
   const siteEvents = 0.5 + 2.0 * sites;
   const siteCost = clamp(customers * 0.28, 18_000, 3_400_000) * (0.72 + 0.45 * sites);
@@ -364,13 +371,19 @@ export function serviceLevers(input: BusinessCaseInput): Record<ServiceId, Servi
     lightning: {
       id: 'lightning',
       value: lightningValue,
-      driver: 'missed lightning crew stand-downs',
+      driver: 'fault patrol and crew-safety downtime',
       formula:
-        lightningEvents.toFixed(1) +
-        ' avoided incidents/yr × ' +
-        formatUsd(lightningCost) +
-        ' · lightning/fire NRI ' +
-        Math.round(lightning * 100),
+        (faultEvents >= 10 ? faultEvents.toFixed(0) : faultEvents.toFixed(1)) +
+        ' lightning faults/yr × ' +
+        patrolHoursPerFault.toFixed(1) +
+        ' patrol hours saved × $' +
+        crewHourCost +
+        '/crew-hour + ' +
+        standbyHoursPerFault.toFixed(1) +
+        ' standby hours avoided · ' +
+        saidi.toFixed(1) +
+        'h SAIDI, lightning/fire NRI ' +
+        Math.round(lightningScore * 100),
     },
     skyguard: {
       id: 'skyguard',
@@ -494,7 +507,8 @@ export function productCase(input: BusinessCaseInput, id: ServiceId): ProductCas
   const focus = dispatchFocus(input.profile);
   const breaks: Record<ServiceId, string> = {
     met: 'Day 5–7 outlook and T-72h staging go blind: mutual-aid and the ' + focus + ' briefing lose the meteorologist desk.',
-    lightning: 'T-6h to T-0h goes blind: lightning stand-downs stop before crews re-enter the right-of-way.',
+    lightning:
+      'T-6h to T-0h goes blind: crews lose strike-to-feeder attribution, direct dispatch to strike coordinates, and strike-radius stand-down rules.',
     gis: 'T+0h to T+48h restoration goes blind: OMS radar and feeder sequencing drop off the control-room map.',
     skyguard: 'T-6h to T-0h goes blind: substations and yards lose site-specific warnings for ' + focus + '.',
     load: 'T-72h to T-24h staging goes blind on load: Power Supply loses the day-ahead peak forecast.',

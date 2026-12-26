@@ -318,6 +318,8 @@ test('utility business case is a structured template for pge', async (t) => {
   assert.notEqual(jumped, baseline);
   await page.getByText(/24\/7 Meteorologist Access dropped/).waitFor();
   await page.getByText(/Real-Time Lightning Alerting & Crew Safety dropped/).waitFor();
+  await page.locator('.case-ledger').getByText(/patrol hours saved/).waitFor();
+  assert.doesNotMatch(await page.locator('.case-ledger').innerText(), /avoided incidents|fires per year/i);
   assert.equal(await page.locator('.case-ledger li').filter({ hasText: 'dropped' }).count(), 2);
   assert.equal(await page.locator('.case-ledger-total em').innerText(), jumped);
   assert.equal(await page.getByText('All 5 mitigations active').count(), 0);
@@ -326,6 +328,8 @@ test('utility business case is a structured template for pge', async (t) => {
   assert.ok((await page.locator('.case-stage.is-blind').count()) >= 2);
   await page.getByText('Blind spot').first().waitFor();
   assert.equal(await page.locator('.case-stage').filter({ hasText: /Blind spot · \$/ }).count(), 0);
+  await page.locator('.case-card').filter({ hasText: 'Real-Time Lightning Alerting & Crew Safety' }).click();
+  await page.getByText(/strike-to-feeder attribution/).waitFor();
   await page.locator('.case-card').filter({ hasText: 'SkyGuard Site-Specific Warnings' }).click();
   await page.getByText('Storm Room & Emergency Management').waitFor();
 });
