@@ -9,6 +9,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${baseUrl}/maps/wind`, changeFrequency: 'weekly', priority: 0.3 },
     { url: `${baseUrl}/maps/us-grid`, changeFrequency: 'weekly', priority: 0.3 },
     { url: `${baseUrl}/maps/us-grid/pge`, changeFrequency: 'weekly', priority: 0.25 },
+    { url: `${baseUrl}/maps/us-grid/pge/business-case`, changeFrequency: 'weekly', priority: 0.2 },
     { url: `${baseUrl}/soshi`, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${baseUrl}/blueprint`, changeFrequency: 'monthly', priority: 0.4 },
     {
