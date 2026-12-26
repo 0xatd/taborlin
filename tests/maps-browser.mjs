@@ -266,7 +266,7 @@ async function openBusinessCase(t, path) {
     return title.length > 1 && title !== '…';
   });
   await page.getByText('Exposure summary').waitFor();
-  await page.getByText('72-hour storm timeline').waitFor();
+  await page.getByText('Storm timeline').waitFor();
   await page.getByText('Product business case').waitFor();
   return page;
 }
@@ -286,17 +286,23 @@ test('utility business case is a structured template for pge', async (t) => {
   assert.equal(await page.locator('.brief-map-canvas').count(), 0);
   assert.match(await page.locator('.case-metrics').innerText(), /8 \/ 8/);
   assert.match(await page.locator('.case-metrics').innerText(), /3 \/ 3/);
+  await page.locator('.case-hero-track').waitFor();
+  await page.locator('.case-hero-legend').getByText('Protected', { exact: true }).waitFor();
+  await page.locator('.case-hero-legend').getByText('Exposed', { exact: true }).waitFor();
+  await page.getByText(/payback/).waitFor();
   const baseline = await page.locator('.case-metrics b').first().innerText();
   assert.match(baseline, /^\$/);
   await page.getByText('Exposure breakdown').waitFor();
   await page.getByText('Baseline residual weather risk').waitFor();
   await page.getByText('All 5 mitigations active').waitFor();
   assert.equal(await page.locator('.case-ledger-total em').innerText(), baseline);
-  await page.locator('.case-stages').getByText('PSPS / Wildfire', { exact: true }).waitFor();
-  await page.getByText('Buyer & department').waitFor();
-  await page.locator('.case-product').getByText(/Pacific Gas/i).first().waitFor();
-  await page.getByText('The dollar math').waitFor();
+  await page.locator('.case-track').getByText(/PSPS \/ Wildfire/).waitFor();
+  await page.locator('.case-track').getByText('Day 5–7', { exact: true }).waitFor();
+  await page.getByText('Buyer', { exact: true }).waitFor();
+  await page.getByText('Trigger perils').waitFor();
+  await page.getByText('Operational lever').waitFor();
   await page.getByText('What breaks if dropped').waitFor();
+  assert.doesNotMatch(await page.locator('.case-ledger').innerText(), /% of \$/);
 
   const metSwitch = page.getByRole('switch', { name: '24/7 Meteorologist Access' });
   await metSwitch.focus();
@@ -307,7 +313,7 @@ test('utility business case is a structured template for pge', async (t) => {
 
   await page.getByRole('switch', { name: '24/7 Meteorologist Access' }).click();
   await page.getByRole('switch', { name: 'Real-Time Lightning Alerting & Crew Safety' }).click();
-  await page.waitForFunction(() => (document.querySelector('.case-metrics')?.textContent ?? '').includes('5 / 8'));
+  await page.waitForFunction(() => (document.querySelector('.case-metrics')?.textContent ?? '').includes('4 / 8'));
   const jumped = await page.locator('.case-metrics b').first().innerText();
   assert.notEqual(jumped, baseline);
   await page.getByText(/24\/7 Meteorologist Access dropped/).waitFor();
@@ -315,9 +321,11 @@ test('utility business case is a structured template for pge', async (t) => {
   assert.equal(await page.locator('.case-ledger li').filter({ hasText: 'dropped' }).count(), 2);
   assert.equal(await page.locator('.case-ledger-total em').innerText(), jumped);
   assert.equal(await page.getByText('All 5 mitigations active').count(), 0);
+  assert.doesNotMatch(await page.locator('.case-ledger').innerText(), /% of \$/);
   await page.locator('.case-stage.is-blind').first().waitFor();
   assert.ok((await page.locator('.case-stage.is-blind').count()) >= 2);
   await page.getByText('Blind spot').first().waitFor();
+  assert.equal(await page.locator('.case-stage').filter({ hasText: /Blind spot · \$/ }).count(), 0);
   await page.locator('.case-card').filter({ hasText: 'SkyGuard Site-Specific Warnings' }).click();
   await page.getByText('Storm Room & Emergency Management').waitFor();
 });
@@ -331,10 +339,10 @@ test('utility business case scales to evergy and keeps the alias redirect', asyn
   assert.match(evergyRisk, /^\$/);
   await page.getByText('Exposure breakdown').waitFor();
   assert.equal(await page.locator('.case-ledger-total em').innerText(), evergyRisk);
-  const timeline = await page.locator('.case-stages').innerText();
+  const timeline = await page.locator('.case-track').innerText();
   assert.doesNotMatch(timeline, /PSPS \/ Wildfire/);
-  await page.locator('.case-product').getByText(/Kansas City Power/i).first().waitFor();
-  await page.locator('.case-stages').getByText(/Ice \/ Tornado|Tornado|Ice \/ Cold/).waitFor();
+  await page.locator('.case-track').getByText(/Ice \/ Tornado|Tornado|Ice \/ Cold/).waitFor();
+  await page.getByText('Trigger perils').waitFor();
 
   const alias = await visit(t, '/usgrid/pge/business-case');
   await alias.waitForURL(base + '/maps/us-grid/pge/business-case');

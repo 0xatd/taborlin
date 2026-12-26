@@ -7,6 +7,7 @@
 }
 .case-shell {
   min-height: 100dvh;
+  height: 100dvh;
   display: grid;
   grid-template-rows: 52px 1fr;
   background: #0b1016;
@@ -71,8 +72,11 @@
   display: grid;
   grid-template-columns: minmax(240px, 32%) minmax(0, 1fr);
   min-height: 0;
+  height: 100%;
 }
 .case-services {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   overflow: auto;
   padding: 14px 16px 18px;
@@ -159,6 +163,16 @@
 .case-switch.is-on i {
   background: #5eead4;
 }
+.case-context {
+  margin-top: auto;
+  padding-top: 14px;
+  color: #8b9aab;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.case-context p {
+  margin: 0;
+}
 .case-main {
   min-height: 0;
   overflow: auto;
@@ -169,49 +183,74 @@
   padding-top: 12px;
   border-top: 1px solid rgba(214, 226, 234, 0.1);
 }
+.case-hero {
+  display: grid;
+  gap: 10px;
+}
+.case-hero-track {
+  display: flex;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #1b2632;
+}
+.case-hero-track b {
+  display: block;
+  height: 100%;
+  transition: width 180ms ease;
+}
+.case-hero-track .is-protected {
+  background: #5eead4;
+}
+.case-hero-track .is-exposed {
+  background: #d7a08c;
+}
+.case-hero-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  color: #8b9aab;
+  font-size: 10px;
+}
+.case-hero-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.case-hero-legend i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.case-hero-legend .is-protected {
+  background: #5eead4;
+}
+.case-hero-legend .is-exposed {
+  background: #d7a08c;
+}
 .case-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 .case-metrics article {
-  padding: 10px 10px 9px;
-  border: 1px solid rgba(214, 226, 234, 0.1);
-  border-radius: 10px;
-  background: #10161d;
+  min-width: 0;
 }
 .case-metrics b {
   display: block;
   font-size: 22px;
   letter-spacing: -0.04em;
 }
-.case-metrics span,
-.case-metrics small,
-.case-metrics em {
+.case-metrics span {
   display: block;
   color: #8b9aab;
   font-size: 10px;
 }
-.case-metrics em {
-  margin-top: 4px;
-  font-style: normal;
-  line-height: 1.35;
-}
-.case-metrics small {
-  display: none;
-  margin-top: 6px;
-  color: #6f8190;
-  line-height: 1.35;
-}
-.case-metrics article:hover small,
-.case-metrics article:focus-within small {
-  display: block;
-}
-.case-formula {
-  margin: 8px 0 0;
-  color: #6f8190;
-  font-size: 10px;
-  line-height: 1.4;
+.case-roi {
+  margin: 10px 0 0;
+  color: #c5d0da;
+  font-size: 12px;
 }
 .case-ledger {
   margin-top: 10px;
@@ -273,16 +312,37 @@
 .case-ledger-total em {
   color: #e7eef4;
 }
-.case-stages {
+.case-track {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 0;
+  position: relative;
+}
+.case-track::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: rgba(214, 226, 234, 0.16);
 }
 .case-stage {
-  padding: 10px;
-  border: 1px solid rgba(214, 226, 234, 0.1);
-  border-radius: 10px;
-  background: #10161d;
+  position: relative;
+  padding: 28px 12px 4px 0;
+}
+.case-node {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #5eead4;
+  box-shadow: 0 0 0 3px #0b1016;
+}
+.case-stage.is-blind .case-node {
+  background: #d7a08c;
 }
 .case-stage-kicker {
   margin: 0 0 4px;
@@ -296,11 +356,16 @@
   font-size: 13px;
   font-weight: 600;
 }
-.case-stage span {
+.case-stage span,
+.case-stage small {
   display: block;
   margin-top: 4px;
   color: #8b9aab;
   font-size: 11px;
+}
+.case-stage small {
+  color: #6f8190;
+  font-size: 10px;
 }
 .case-stage em {
   display: inline-block;
@@ -316,8 +381,17 @@
 .case-blind {
   color: #d7a08c;
 }
-.case-stage.is-blind {
-  border-color: rgba(215, 160, 140, 0.28);
+.case-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.case-pills span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #1b2632;
+  color: #c5d0da;
+  font-size: 11px;
 }
 .case-product {
   padding: 12px;
@@ -389,7 +463,10 @@
     border-bottom: 1px solid rgba(214, 226, 234, 0.12);
   }
   .case-metrics,
-  .case-stages {
+  .case-track {
     grid-template-columns: 1fr;
+  }
+  .case-track::before {
+    display: none;
   }
 }

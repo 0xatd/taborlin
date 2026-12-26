@@ -13,12 +13,13 @@ import {
   decisionsCovered,
   defaultEnabled,
   departmentsProtected,
-  formatUsd,
   exposureLedger,
+  exposureShare,
   productCase,
+  roiContext,
   stageCovered,
   stageDetail,
-  stageImpact,
+  stageServicesLabel,
   type BusinessCaseInput,
   type ServiceId,
 } from '../../businessCase';
@@ -86,6 +87,8 @@ export function BusinessCase({ slug }: { slug: string }) {
   }
 
   const ledger = input ? exposureLedger(input, enabled) : null;
+  const share = input ? exposureShare(input, enabled) : null;
+  const roi = input ? roiContext(input, enabled) : null;
   const decisions = decisionsCovered(enabled);
   const departments = departmentsProtected(enabled);
   const detail = input ? productCase(input, selected) : null;
@@ -142,34 +145,67 @@ export function BusinessCase({ slug }: { slug: string }) {
               );
             })}
           </ul>
+          {brief && (
+            <div className="case-context">
+              <p>
+                {brief.reliability.saidiHours.toFixed(1)}h SAIDI · {brief.disturbances.count} FEMA {brief.disturbances.window}
+              </p>
+              <p>
+                Top NRI {Object.entries(brief.risk.profile)
+                  .sort((a, b) => b[1] - a[1])
+                  .slice(0, 3)
+                  .map(([key, score]) => key[0].toUpperCase() + key.slice(1) + ' ' + score)
+                  .join(' · ')}
+              </p>
+            </div>
+          )}
         </aside>
         <div className="case-main">
-          {!input || !detail || !ledger ? (
+          {!input || !detail || !ledger || !share || !roi ? (
             <p className="case-kicker">Loading</p>
           ) : (
             <>
               <section className="case-block" aria-live="polite">
                 <p className="case-kicker">Exposure summary</p>
-                <div className="case-metrics">
-                  <article title={FORMULA_NOTE}>
-                    <b>{ledger.totalDisplay}</b>
-                    <span>Est. annual unmitigated risk</span>
-                    <small>{FORMULA_NOTE}</small>
-                  </article>
-                  <article>
-                    <b>
-                      {decisions} / {DECISIONS.length}
-                    </b>
-                    <span>Storm decisions covered</span>
-                  </article>
-                  <article>
-                    <b>
-                      {departments} / {DEPARTMENTS.length}
-                    </b>
-                    <span>Departments protected</span>
-                    <em>{DEPARTMENTS.map((department) => department.name).join(' · ')}</em>
-                  </article>
+                <div className="case-hero">
+                  <div className="case-hero-bar" title={FORMULA_NOTE}>
+                    <div className="case-hero-track" role="img" aria-label={'Protected ' + Math.round(share.protectedPct) + ' percent, exposed ' + Math.round(share.exposedPct) + ' percent'}>
+                      <b className="is-protected" style={{ width: share.protectedPct + '%' }} />
+                      <b className="is-exposed" style={{ width: share.exposedPct + '%' }} />
+                    </div>
+                    <div className="case-hero-legend">
+                      <span>
+                        <i className="is-protected" />
+                        Protected
+                      </span>
+                      <span>
+                        <i className="is-exposed" />
+                        Exposed
+                      </span>
+                    </div>
+                  </div>
+                  <div className="case-metrics">
+                    <article>
+                      <b>{ledger.totalDisplay}</b>
+                      <span>Est. annual exposure</span>
+                    </article>
+                    <article>
+                      <b>
+                        {decisions} / {DECISIONS.length}
+                      </b>
+                      <span>Decisions covered</span>
+                    </article>
+                    <article>
+                      <b>
+                        {departments} / {DEPARTMENTS.length}
+                      </b>
+                      <span>Departments protected</span>
+                    </article>
+                  </div>
                 </div>
+                <p className="case-roi">
+                  Est. mitigated exposure {roi.mitigatedDisplay}/yr vs typical enterprise stack {roi.stackDisplay}/yr · {roi.paybackDisplay} payback
+                </p>
                 <div className="case-ledger" aria-label="Exposure breakdown">
                   <p className="case-kicker">Exposure breakdown</p>
                   <ul>
@@ -201,17 +237,18 @@ export function BusinessCase({ slug }: { slug: string }) {
               </section>
 
               <section className="case-block">
-                <p className="case-kicker">72-hour storm timeline</p>
-                <div className="case-stages">
+                <p className="case-kicker">Storm timeline</p>
+                <div className="case-track">
                   {STAGES.map((stage) => {
                     const covered = stageCovered(stage, enabled);
-                    const impact = stageImpact(input, stage, enabled);
                     return (
                       <article key={stage.id} className={'case-stage' + (covered ? ' is-covered' : ' is-blind')}>
+                        <i className="case-node" />
                         <p className="case-stage-kicker">{stage.kicker}</p>
                         <b>{stage.title}</b>
                         <span>{stageDetail(stage, input.profile)}</span>
-                        {covered ? <em className="case-covered">Covered</em> : <em className="case-blind">Blind spot · {formatUsd(impact)}</em>}
+                        <small>{stageServicesLabel(stage)}</small>
+                        {covered ? <em className="case-covered">Covered</em> : <em className="case-blind">Blind spot</em>}
                       </article>
                     );
                   })}
@@ -227,16 +264,22 @@ export function BusinessCase({ slug }: { slug: string }) {
                   </header>
                   <dl>
                     <div>
-                      <dt>Buyer & department</dt>
+                      <dt>Buyer</dt>
                       <dd>{detail.buyer}</dd>
                     </div>
                     <div>
-                      <dt>Why {brief?.utility.name} needs it</dt>
-                      <dd>{detail.why}</dd>
+                      <dt>Trigger perils</dt>
+                      <dd className="case-pills">
+                        {detail.perils.map((peril) => (
+                          <span key={peril.key}>
+                            {peril.label} {peril.score}
+                          </span>
+                        ))}
+                      </dd>
                     </div>
                     <div>
-                      <dt>The dollar math</dt>
-                      <dd>{detail.math}</dd>
+                      <dt>Operational lever</dt>
+                      <dd>{detail.lever}</dd>
                     </div>
                     <div>
                       <dt>What breaks if dropped</dt>
